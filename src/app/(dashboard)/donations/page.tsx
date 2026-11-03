@@ -19,7 +19,7 @@ import { donationsApi, fetchDashboard, receiptsApi } from "@/lib/api/endpoints/a
 import { useSession } from "@/lib/auth/session";
 import { CAUSES } from "@/lib/causes";
 import { METHOD_LABEL, formatDate, formatDateTime, formatINR, formatNumber, shortId } from "@/lib/format";
-import { errorMessage, useAction, useMediaQuery, useOpenParam } from "@/lib/hooks";
+import { showError, useAction, useMediaQuery, useOpenParam } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import type { DonationDetail as Donation, DonationStatus } from "@/types/api";
 
@@ -62,7 +62,7 @@ export default function DonationsPage() {
       await donationsApi.exportCsv(filters);
       toast.success("Donations exported.");
     } catch (err) {
-      toast.error(errorMessage(err));
+      showError(err);
     } finally {
       setExporting(false);
     }
@@ -324,7 +324,7 @@ function ReceiptSection({ donation }: { donation: Donation }) {
               variant="outline" disabled={downloading || !r.pdf_ready}
               onClick={async () => {
                 setDownloading(true);
-                await receiptsApi.download(r.id, r.receipt_number).catch((err) => toast.error(errorMessage(err)));
+                await receiptsApi.download(r.id, r.receipt_number).catch((err) => showError(err));
                 setDownloading(false);
               }}
             >{downloading ? <Spinner /> : <FileDown />}

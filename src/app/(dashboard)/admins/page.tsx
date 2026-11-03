@@ -20,6 +20,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { adminsApi, type AdminInput } from "@/lib/api/endpoints/admin";
 import { useSession } from "@/lib/auth/session";
 import { formatDate, formatDateTime, initialsOf, timeAgo } from "@/lib/format";
+import { confirmDiscard, useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { fieldErrors, useAction } from "@/lib/hooks";
 import { ROLES, ROLE_DESCRIPTION, ROLE_LABEL } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -319,6 +320,14 @@ function AdminForm({ admin, isSelf, onClose }: { admin: AdminUser | null; isSelf
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = <K extends keyof AdminInput>(k: K, v: AdminInput[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const dirty =
+    form.first_name !== (admin?.first_name ?? "") ||
+    form.last_name !== (admin?.last_name ?? "") ||
+    form.username !== (admin?.username ?? "") ||
+    form.email !== (admin?.email ?? "") ||
+    form.role !== (admin?.role ?? "admin");
+  useUnsavedChanges(dirty);
+  const close = () => confirmDiscard(dirty, onClose);
   const save = useAction(
     () => (admin ? adminsApi.update(admin.id, { first_name: form.first_name, last_name: form.last_name, email: form.email, role: form.role }) : adminsApi.create(form)),
     { invalidate: [["admins"], ["notifications"]], success: (r) => ("message" in r && typeof r.message === "string" ? r.message : "Details saved.") },
@@ -336,7 +345,7 @@ function AdminForm({ admin, isSelf, onClose }: { admin: AdminUser | null; isSelf
   }
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && close()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{admin ? `Edit ${fullName(admin)}` : "Add admin"}</DialogTitle>
@@ -363,7 +372,7 @@ function AdminForm({ admin, isSelf, onClose }: { admin: AdminUser | null; isSelf
             </NativeSelect>
           </FormField>
           <DialogFooter className="mt-2">
-            <Button variant="outline" onClick={onClose}>Cancel</Button>
+            <Button variant="outline" onClick={close}>Cancel</Button>
             <Button type="submit" disabled={save.isPending}>{save.isPending && <Spinner />} {admin ? "Save changes" : "Send invitation"}</Button>
           </DialogFooter>
         </form>

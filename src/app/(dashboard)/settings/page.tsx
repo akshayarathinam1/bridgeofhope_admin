@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { leaveUnsaved, useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { foundationApi } from "@/lib/api/endpoints/admin";
 import { changePassword, notificationPrefsApi, sessionsApi, updateProfile } from "@/lib/api/endpoints/auth";
 import { useSession } from "@/lib/auth/session";
@@ -37,7 +38,8 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader eyebrow="Configuration" title="Settings" description={can("settings.foundation") ? "Your profile and sign-in security, and the foundation's details." : "Your profile, sign-in security and email notifications."} />
-      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="mb-5">
+      {/* Switching tabs unmounts the forms on the current one, so it asks first when they hold edits. */}
+      <Tabs value={tab} onValueChange={(v) => leaveUnsaved(() => setTab(v as Tab))} className="mb-5">
         <TabsList>
           {tabs.map((t) => <TabsTrigger key={t.value} value={t.value}>{t.label}</TabsTrigger>)}
         </TabsList>
@@ -67,6 +69,7 @@ function ProfileForm() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const save = useAction(() => updateProfile(form), { success: "Profile saved." });
   const dirty = form.first_name !== user?.first_name || form.last_name !== user?.last_name || form.email !== user?.email;
+  useUnsavedChanges(dirty);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -110,6 +113,9 @@ function PasswordForm() {
   const { user, signIn } = useSession();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const save = useAction(({ current, next }: { current: string; next: string }) => changePassword(current, next), { success: "Password changed." });
+  // The fields are uncontrolled, so typing in any of them marks the form as edited.
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty);
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -130,6 +136,7 @@ function PasswordForm() {
       {
         onSuccess: () => {
           form.reset();
+          setDirty(false);
           if (user) signIn({ ...user, password_changed_at: new Date().toISOString() });
         },
         onError: (err) => setErrors(fieldErrors(err)),
@@ -140,7 +147,7 @@ function PasswordForm() {
   return (
     <Card>
       <CardHeader><CardTitle>Change password</CardTitle></CardHeader>
-      <form onSubmit={onSubmit} noValidate>
+      <form onSubmit={onSubmit} onInput={() => setDirty(true)} noValidate>
         <div className="grid gap-4 px-5 pb-6 pt-1 sm:grid-cols-2 sm:px-6">
           <FormField label="Current password" required error={errors.old_password} className="sm:col-span-2">
             <Input name="current" type="password" autoComplete="current-password" />
@@ -177,6 +184,8 @@ function FoundationForm({ initial }: { initial: FoundationSettings }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const save = useAction(() => foundationApi.update({ ...form, logo: logo ?? undefined }), { invalidate: [["foundation"]], success: "Foundation details saved." });
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const dirty = !!logo || form.name !== initial.name || form.contact_email !== initial.contact_email || form.phone !== initial.phone || form.address !== initial.address;
+  useUnsavedChanges(dirty);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, ArrowLeftRight, CheckCircle2, CreditCard, Download, IndianRupee, Info, Landmark, RotateCcw, ScanSearch, ShieldCheck, Smartphone, Wallet, X, XCircle, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { DataTable, Pagination } from "@/components/shared/data-table";
 import { DetailList, DetailSection, DonorCell } from "@/components/shared/detail";
 import { DateRange, SearchInput } from "@/components/shared/filters";
@@ -24,7 +23,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { reportsApi, transactionsApi } from "@/lib/api/endpoints/admin";
 import { useSession } from "@/lib/auth/session";
 import { METHOD_LABEL, RANGE_LABEL, formatDate, formatDateTime, formatINR, formatINRCompact, formatNumber, isoDate, presetRange } from "@/lib/format";
-import { errorMessage, fieldErrors, useAction, useMediaQuery, useOpenParam } from "@/lib/hooks";
+import { leaveUnsaved, useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { fieldErrors, showError, useAction, useMediaQuery, useOpenParam } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import type { PaymentMethod, Report, Transaction, TransactionDetail } from "@/types/api";
 
@@ -88,7 +88,7 @@ export default function TransactionsPage() {
     try {
       await reportsApi.export("transactions", "csv", r.from, r.to);
     } catch (err) {
-      toast.error(errorMessage(err));
+      showError(err);
     } finally {
       setExporting(false);
     }
@@ -624,7 +624,8 @@ function RefundDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const detail = useQuery({ queryKey: ["transaction", id], queryFn: () => transactionsApi.get(id) });
   const t = detail.data;
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    // Closing asks first when the refund form inside holds an amount or a reason.
+    <Dialog open onOpenChange={(o) => !o && leaveUnsaved(onClose)}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Refund payment</DialogTitle>
@@ -660,6 +661,7 @@ function RefundForm({ t, onClose }: { t: TransactionDetail; onClose: () => void 
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  useUnsavedChanges(kind === "partial" || !!amount || !!reason.trim() || confirmed);
   const value = kind === "full" ? t.refundable_inr : Number(amount);
   const refund = useAction(() => transactionsApi.refund(t.id, { amount_inr: value, reason: reason.trim() }), {
     invalidate: [["transaction", t.id], ["transactions"], ["donations"]],
@@ -751,7 +753,7 @@ function RefundForm({ t, onClose }: { t: TransactionDetail; onClose: () => void 
       </label>
 
       <DialogFooter>
-        <Button variant="outline" onClick={onClose} disabled={refund.isPending}>Cancel</Button>
+        <Button variant="outline" onClick={() => leaveUnsaved(onClose)} disabled={refund.isPending}>Cancel</Button>
         <Button type="submit" disabled={refund.isPending || !confirmed}>{refund.isPending ? <Spinner /> : <RotateCcw />}
           {value > 0 ? `Refund ${formatINR(value)}` : "Refund"}
         </Button>

@@ -22,7 +22,7 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       <SessionProvider>{children}</SessionProvider>
-      <Toaster position="top-right" richColors closeButton />
+      <Toaster position="bottom-right" duration={4000} richColors closeButton />
     </QueryClientProvider>
   );
 }

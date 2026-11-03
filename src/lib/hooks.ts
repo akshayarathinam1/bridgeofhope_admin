@@ -23,6 +23,12 @@ export function fieldErrors(err: unknown): Record<string, string> {
   return out;
 }
 
+/**
+ * Error toast that stays until dismissed, so a failure isn't missed while looking elsewhere.
+ * Success toasts close on their own (the Toaster's default duration).
+ */
+export const showError = (err: unknown) => toast.error(errorMessage(err), { duration: Infinity });
+
 /** Keep a list page's open record in the URL (?open=id), so links can point straight at it. */
 export function useOpenParam() {
   const params = useSearchParams();
@@ -31,6 +37,22 @@ export function useOpenParam() {
   const value = params.get("open");
   const set = (id: string | number | null) => router.replace(id == null ? pathname : `${pathname}?open=${id}`, { scroll: false });
   return [value, set] as const;
+}
+
+/** Whether the browser thinks it's online. True during server render. */
+export function useOnline() {
+  return useSyncExternalStore(
+    (onChange) => {
+      window.addEventListener("online", onChange);
+      window.addEventListener("offline", onChange);
+      return () => {
+        window.removeEventListener("online", onChange);
+        window.removeEventListener("offline", onChange);
+      };
+    },
+    () => navigator.onLine,
+    () => true,
+  );
 }
 
 /** Whether a CSS media query matches, e.g. "(min-width: 1280px)". False during server render. */
@@ -60,6 +82,6 @@ export function useAction<TArgs, TResult>(
       if (msg) toast.success(msg);
     },
     // Field errors are shown beside their fields; the toast only points at them.
-    onError: (err) => toast.error(Object.keys(fieldErrors(err)).length ? "Check the highlighted fields." : errorMessage(err)),
+    onError: (err) => (Object.keys(fieldErrors(err)).length ? toast.error("Check the highlighted fields.") : showError(err)),
   });
 }

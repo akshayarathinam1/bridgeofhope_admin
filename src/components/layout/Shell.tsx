@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bell, LayoutGrid, LogOut, Menu, Settings, X } from "lucide-react";
+import { Bell, LayoutGrid, LogOut, Menu, Settings, WifiOff, X } from "lucide-react";
+import { UnsavedChangesGuard } from "@/components/layout/UnsavedChangesGuard";
 import { LoadingState } from "@/components/shared/page";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,7 @@ import { enquiriesApi, notificationsApi } from "@/lib/api/endpoints/admin";
 import { useSession } from "@/lib/auth/session";
 import { USE_MOCKS } from "@/lib/config";
 import { timeAgo } from "@/lib/format";
-import { useAction } from "@/lib/hooks";
+import { useAction, useOnline } from "@/lib/hooks";
 import { NAV_GROUPS, canAccess, findNavItem, navFor, type NavItem } from "@/lib/nav";
 import { ROLE_LABEL } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -34,6 +35,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const online = useOnline();
   // Same key as the enquiries page's "New" tab, so the badge updates with it.
   const newEnquiries = useQuery({
     queryKey: ["enquiries", NEW_ENQUIRIES],
@@ -165,6 +167,13 @@ export function Shell({ children }: { children: ReactNode }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
+
+      {!online && (
+        <p role="status" className="sticky top-16 z-20 flex items-center justify-center gap-2 bg-pending-soft px-4 py-2 text-[13px] font-medium text-pending">
+          <WifiOff className="size-4" aria-hidden /> You&apos;re offline. Changes won&apos;t save until the connection is back.
+        </p>
+      )}
+      <UnsavedChangesGuard />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         <Suspense fallback={<LoadingState />}>{children}</Suspense>

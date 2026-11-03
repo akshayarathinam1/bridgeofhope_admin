@@ -3,7 +3,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftRight, CalendarDays, CalendarRange, FileDown, HeartHandshake, RotateCcw, Sun, type LucideIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { toast } from "sonner";
 import { DataTable } from "@/components/shared/data-table";
 import { FormField } from "@/components/shared/form-field";
 import { EmptyState, ErrorState, PageHeader } from "@/components/shared/page";
@@ -14,7 +13,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner";
 import { reportsApi } from "@/lib/api/endpoints/admin";
 import { RANGE_LABEL, formatDate, formatINR, formatNumber, presetRange, type RangePreset } from "@/lib/format";
-import { errorMessage } from "@/lib/hooks";
+import { showError } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import type { Report, ReportFormat, ReportType, ValueKind } from "@/types/api";
 
@@ -144,7 +143,7 @@ function ReportResult({ submitted, data, loading }: { submitted: { type: ReportT
     try {
       await reportsApi.export(submitted.type, format, submitted.from, submitted.to);
     } catch (err) {
-      toast.error(errorMessage(err));
+      showError(err);
     } finally {
       setExporting(null);
     }

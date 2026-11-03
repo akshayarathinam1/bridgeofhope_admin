@@ -15,12 +15,32 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
+import { confirmDiscard } from "@/hooks/use-unsaved-changes";
 import { FormField } from "./form-field";
 
-/** Detail view that slides in from the right with a navy header; full screen on phones. */
-export function DetailSheet({ open, onClose, title, subtitle, children, footer }: { open: boolean; onClose: () => void; title: string; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode }) {
+/**
+ * Detail view that slides in from the right with a navy header; full screen on phones.
+ * With `dirty`, closing it (Escape, the overlay, the close button) asks before discarding edits.
+ */
+export function DetailSheet({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+  dirty = false,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  dirty?: boolean;
+}) {
   return (
-    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
+    <Sheet open={open} onOpenChange={(o) => !o && confirmDiscard(dirty, onClose)}>
       <SheetContent showCloseButton={false} className="gap-0 border-0">
         <SheetHeader className="flex-row items-start justify-between gap-3 bg-navy px-6 py-5 text-white">
           <div className="min-w-0">

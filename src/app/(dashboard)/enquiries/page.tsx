@@ -18,6 +18,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { enquiriesApi } from "@/lib/api/endpoints/admin";
 import { formatDate, formatDateTime, initialsOf } from "@/lib/format";
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useAction, useOpenParam } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import type { Enquiry, EnquiryStatus } from "@/types/api";
@@ -111,12 +112,14 @@ function EnquiryPanel({ enquiry, onClose }: { enquiry: Enquiry; onClose: () => v
   const save = useAction(() => enquiriesApi.update(enquiry.id, { status, admin_notes: notes }), { invalidate, success: "Enquiry updated." });
   const remove = useAction(() => enquiriesApi.remove(enquiry.id), { invalidate, success: "Enquiry deleted." });
   const dirty = status !== enquiry.status || notes !== enquiry.admin_notes;
+  useUnsavedChanges(dirty);
   const replyHref = `mailto:${enquiry.email}?subject=${encodeURIComponent(`Re: ${enquiry.subject}`)}`;
 
   return (
     <DetailSheet
       open
       onClose={onClose}
+      dirty={dirty}
       title={enquiry.subject}
       subtitle={`From ${enquiry.full_name} · ${formatDateTime(enquiry.created_at)}`}
       footer={
