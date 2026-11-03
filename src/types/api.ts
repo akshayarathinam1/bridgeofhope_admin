@@ -1,6 +1,7 @@
-// Types mirroring the Django admin API serializers (apps/admin_api/serializers.py).
+// Types for the admin API. Existing endpoints mirror apps/admin_api/serializers.py in
+// bridge-of-hope-backend; new ones follow docs/backend-contract.md.
 
-export type Role = "admin" | "superadmin";
+export type Role = "superadmin" | "admin";
 
 export interface Paginated<T> {
   count: number;
@@ -18,6 +19,7 @@ export interface UserProfile {
   role: Role | "user";
   last_login: string | null;
   date_joined: string;
+  password_changed_at: string | null;
 }
 
 export interface LoginResponse {
@@ -26,33 +28,50 @@ export interface LoginResponse {
   user: UserProfile;
 }
 
-/** Shape the backend will return once phone 2FA ships (see docs/backend-contract.md). */
+/** Shape the backend will return once emailed sign-in codes ship (see docs/backend-contract.md). */
 export interface MfaChallenge {
   mfa_required: true;
   mfa_token: string;
-  phone_hint: string;
+  /** Masked address the code went to, e.g. "a•••@bridgeofhope.org". */
+  email_hint: string;
+}
+
+export interface ActionResult {
+  success: boolean;
+  message: string;
 }
 
 // ---------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------
 
+/** All-time value plus this month and last month, for the comparison line. */
+export interface Kpi {
+  value: number;
+  this_month: number;
+  last_month: number;
+}
+
 export interface DashboardStats {
   kpis: {
-    total_raised_inr: number;
-    total_donations_count: number;
-    total_donors_count: number;
-    active_campaigns_count: number;
-    active_subscriptions_count: number;
-    new_inquiries_count: number;
-    pending_receipts_count: number;
+    donations_inr: Kpi;
+    donors: Kpi;
+    successful_transactions: Kpi;
+    active_monthly: Kpi;
   };
   recent_donations: DonationListItem[];
-  monthly_trend: { month: string; total_inr: number; count: number }[];
+  recent_enquiries: Enquiry[];
+}
+
+export interface TrendPoint {
+  month: string;
+  label: string;
+  total_inr: number;
+  count: number;
 }
 
 // ---------------------------------------------------------------------------
-// Donations, subscriptions, receipts
+// Donations and receipts. "Campaign" in the backend is the donation's cause.
 // ---------------------------------------------------------------------------
 
 export type DonationStatus = "created" | "paid" | "failed" | "refunded" | "partially_refunded";
@@ -62,14 +81,14 @@ export interface DonationListItem {
   id: string;
   donor_name: string;
   donor_email: string;
+  is_anonymous: boolean;
   campaign_name: string;
   campaign_slug: string;
   amount_inr: number;
   refunded_inr: number;
   frequency: Frequency;
   status: DonationStatus;
-  razorpay_order_id: string | null;
-  razorpay_payment_id: string | null;
+  transaction_id: string;
   receipt_number: string | null;
   created_at: string;
   paid_at: string | null;
@@ -91,191 +110,81 @@ export interface DonationDetail extends DonationListItem {
     full_name: string;
     email: string;
     phone: string;
-    pan_number: string;
+    pan_masked: string;
     city: string;
     state: string;
   };
-  donor_details_at_checkout: Record<string, string>;
-  subscription: string | null;
-  razorpay_subscription_id: string | null;
-  campaign_total_updated: boolean;
-  ip_address: string | null;
-  user_agent: string;
+  subscription: { id: string; status: string; paid_cycles: number } | null;
   receipt: ReceiptSummary | null;
-  updated_at: string;
+  transaction: Pick<Transaction, "id" | "razorpay_order_id" | "razorpay_payment_id" | "method" | "status" | "paid_at">;
 }
 
-export type SubscriptionStatus =
-  | "created"
-  | "authenticated"
-  | "active"
-  | "paused"
-  | "halted"
-  | "cancelled"
-  | "completed"
-  | "expired";
+// ---------------------------------------------------------------------------
+// Transactions and refunds (new endpoints)
+// ---------------------------------------------------------------------------
 
-export interface SubscriptionItem {
+export type TransactionStatus = "success" | "pending" | "failed" | "refunded" | "partially_refunded";
+export type PaymentMethod = "upi" | "card" | "netbanking" | "wallet";
+
+export interface Refund {
   id: string;
+  razorpay_refund_id: string | null;
+  amount_inr: number;
+  reason: string;
+  /** Pending until Razorpay's refund.processed webhook confirms it. */
+  status: "pending" | "processed" | "failed";
+  requested_by: string;
+  requested_at: string;
+  processed_at: string | null;
+}
+
+export interface Transaction {
+  id: string;
+  donation_id: string;
+  razorpay_order_id: string;
+  razorpay_payment_id: string | null;
   donor_name: string;
   donor_email: string;
+  is_anonymous: boolean;
+  amount_inr: number;
+  refunded_inr: number;
+  method: PaymentMethod | null;
+  status: TransactionStatus;
+  gateway_status: string;
+  failure_reason: string;
+  created_at: string;
+  paid_at: string | null;
+  has_pending_refund: boolean;
+}
+
+export interface TransactionDetail extends Transaction {
   campaign_name: string;
-  amount_inr: number;
-  status: SubscriptionStatus;
-  paid_cycles: number;
-  total_cycles: number;
-  razorpay_subscription_id: string;
-  created_at: string;
-  cancelled_at: string | null;
+  refundable_inr: number;
+  refunds: Refund[];
 }
 
 // ---------------------------------------------------------------------------
-// Campaigns
+// Enquiries
 // ---------------------------------------------------------------------------
 
-export interface PresetAmount {
-  id?: number;
-  amount_inr: number;
-  label: string;
-  is_default: boolean;
-}
+export type EnquiryStatus = "new" | "in_progress" | "resolved";
 
-export interface Campaign {
-  id: number;
-  slug: string;
-  name: string;
-  tagline: string;
-  description: string;
-  program: string | null;
-  cover_image: string | null;
-  icon: string;
-  display_order: number;
-  goal_inr: number;
-  raised_inr: number;
-  progress_percent: number;
-  donor_count: number;
-  status: "active" | "paused" | "completed" | "archived";
-  is_featured: boolean;
-  allow_custom_amount: boolean;
-  ends_at: string | null;
-  preset_amounts: PresetAmount[];
-  created_at: string;
-  updated_at: string;
-}
-
-// ---------------------------------------------------------------------------
-// Inquiries
-// ---------------------------------------------------------------------------
-
-export type InquiryStatus = "new" | "in_progress" | "responded" | "closed";
-
-export interface Inquiry {
+export interface Enquiry {
   id: number;
   full_name: string;
   email: string;
   phone: string;
   organization: string;
-  inquiry_type: "general" | "volunteer" | "csr" | "donation" | "media" | "other";
   subject: string;
   message: string;
-  status: InquiryStatus;
+  status: EnquiryStatus;
   admin_notes: string;
-  ip_address: string | null;
   created_at: string;
   updated_at: string;
 }
 
 // ---------------------------------------------------------------------------
-// Content (CMS)
-// ---------------------------------------------------------------------------
-
-export interface HeroSection {
-  id: number;
-  title: string;
-  subtitle: string;
-  description: string;
-  cta_text: string;
-  cta_link: string;
-  background_image: string | null;
-  is_active: boolean;
-  updated_at: string;
-}
-
-export interface ImpactStat {
-  id: number;
-  label: string;
-  value: string;
-  icon: string;
-  display_order: number;
-  is_active: boolean;
-}
-
-export type AboutSectionType = "mission" | "vision" | "story" | "values";
-
-export interface AboutSection {
-  id: number;
-  section_type: AboutSectionType;
-  title: string;
-  content: string;
-  image: string | null;
-  updated_at: string;
-}
-
-export interface TeamMember {
-  id: number;
-  name: string;
-  role: string;
-  bio: string;
-  photo: string | null;
-  linkedin: string;
-  display_order: number;
-  is_active: boolean;
-}
-
-export interface Program {
-  id: number;
-  slug: string;
-  name: string;
-  tagline: string;
-  description: string;
-  icon: string;
-  cover_image: string | null;
-  display_order: number;
-  is_active: boolean;
-  created_at: string;
-}
-
-export interface GalleryImage {
-  id: number;
-  title: string;
-  caption: string;
-  image: string;
-  program: string | null;
-  category: string;
-  display_order: number;
-  is_active: boolean;
-  uploaded_at: string;
-}
-
-export interface FAQ {
-  id: number;
-  question: string;
-  answer: string;
-  display_order: number;
-  is_active: boolean;
-}
-
-export interface PolicyPage {
-  id: number;
-  slug: string;
-  title: string;
-  body: string;
-  is_published: boolean;
-  updated_at: string;
-}
-
-// ---------------------------------------------------------------------------
-// Users
+// Admin accounts
 // ---------------------------------------------------------------------------
 
 export interface AdminUser {
@@ -291,84 +200,56 @@ export interface AdminUser {
 }
 
 // ---------------------------------------------------------------------------
-// Preview modules — no backend yet (see docs/backend-contract.md)
+// Reports (new endpoint)
 // ---------------------------------------------------------------------------
 
-export interface OrgSettings {
-  org_name: string;
-  org_email: string;
-  org_phone: string;
-  org_address: string;
-  org_pan: string;
-  org_80g_reg_no: string;
-  org_12a_reg_no: string;
-  org_darpan_id: string;
-  upi_id: string;
-  bank_account_name: string;
-  bank_account_number: string;
-  bank_ifsc: string;
-  bank_name: string;
-  social_facebook: string;
-  social_instagram: string;
-  social_linkedin: string;
-  social_youtube: string;
-  notify_emails: string;
+export type ReportType = "daily" | "monthly" | "yearly" | "cause" | "transactions" | "refunds";
+export type ReportFormat = "csv" | "xlsx" | "pdf";
+export type ValueKind = "text" | "number" | "inr" | "date" | "percent";
+
+export interface Report {
+  type: ReportType;
+  from_date: string;
+  to_date: string;
+  columns: { key: string; label: string; kind: ValueKind }[];
+  rows: Record<string, string | number>[];
+  summary: { label: string; value: number; kind: ValueKind }[];
+}
+
+// ---------------------------------------------------------------------------
+// Settings, sessions, notifications (new endpoints)
+// ---------------------------------------------------------------------------
+
+export interface FoundationSettings {
+  name: string;
+  contact_email: string;
+  phone: string;
+  address: string;
+  logo: string | null;
   updated_at: string;
 }
 
-export interface AuditEntry {
-  id: number;
-  actor: string;
-  actor_role: Role;
-  action: "create" | "update" | "delete" | "login" | "refund" | "cancel" | "export";
-  model: string;
-  object_id: string;
-  object_repr: string;
-  changes: Record<string, [unknown, unknown]>;
-  ip_address: string;
-  created_at: string;
-}
-
-export interface NotificationEntry {
-  id: number;
-  channel: "email" | "sms";
-  recipient: string;
-  template: string;
-  subject: string;
-  status: "queued" | "sent" | "failed";
-  error: string;
-  related: string;
-  created_at: string;
-}
-
-export interface WebhookEvent {
-  id: number;
-  razorpay_event_id: string;
-  event_type: string;
-  processed: boolean;
-  processing_error: string;
-  received_at: string;
-  processed_at: string | null;
-}
-
-export interface ReconciliationMismatch {
+export interface SessionInfo {
   id: string;
-  kind: "missing_locally" | "status_mismatch" | "amount_mismatch";
-  razorpay_payment_id: string;
-  donation_id: string | null;
-  razorpay_status: string;
-  local_status: string | null;
-  razorpay_amount_inr: number;
-  local_amount_inr: number | null;
-  captured_at: string;
+  device: string;
+  ip_address: string;
+  last_active: string;
+  current: boolean;
 }
 
-export interface ReconciliationReport {
-  from_date: string;
-  to_date: string;
-  razorpay_count: number;
-  local_count: number;
-  razorpay_total_inr: number;
-  local_total_inr: number;
-  mismatches: ReconciliationMismatch[];
+export interface NotificationPrefs {
+  payment_failed: boolean;
+  refund_updates: boolean;
+  new_enquiry: boolean;
+  admin_changes: boolean;
+}
+
+export interface NotificationItem {
+  id: string;
+  kind: "enquiry" | "payment_failed" | "refund" | "admin";
+  title: string;
+  body: string;
+  href: string;
+  created_at: string;
+  read: boolean;
 }

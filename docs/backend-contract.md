@@ -1,143 +1,311 @@
-# Backend contract for preview modules
+# Backend contract
 
-The dashboard already uses the existing `/api/v1/admin/` and `/api/v1/auth/` endpoints in
-`bridge-of-hope-backend`. The endpoints below **don't exist yet**. Until they do, the dashboard
-serves sample data when `NEXT_PUBLIC_USE_MOCKS=true` (pages show a "Preview data" badge).
-Build them to these shapes and set `NEXT_PUBLIC_USE_MOCKS=false`.
+What `bridge-of-hope-backend` must provide for this dashboard. The dashboard currently runs on
+the in-browser sample backend (`src/lib/api/mocks/backend.ts`, `NEXT_PUBLIC_USE_MOCKS=true`),
+which implements exactly these routes, shapes and permission checks. Build the Django side to
+match, then set `NEXT_PUBLIC_USE_MOCKS=false`.
 
-All responses use the existing error envelope `{success, message, errors}` and
-`PageNumberPagination` (`{count, next, previous, results}`, 20 per page). Every endpoint
-below is **SuperAdmin only** (`IsSuperAdmin`) unless noted.
+Conventions, unchanged from the existing API: base `/api/v1/`, JWT auth, the error envelope
+`{success, message, errors}` (field errors as `errors.<field>: ["…"]`, shown inline by the
+forms), `PageNumberPagination` (`{count, next, previous, results}`, 20 per page), amounts in
+rupees as `*_inr` (converted from paise server-side).
 
-Client code: `src/lib/api/endpoints/preview.ts`, `src/lib/api/endpoints/auth.ts`.
-Types: `src/types/api.ts`.
+Client code: `src/lib/api/endpoints/`. Types: `src/types/api.ts`.
 
----
-
-## 1. Phone sign-in codes (Twilio Verify)
-
-Needs: a `phone` (E.164) on each dashboard user (profile model or custom user), the
-`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` env vars.
-
-### `POST /auth/token/` (change)
-After a correct password, **don't** return tokens. Start a Twilio Verify SMS and return:
-
-```json
-{ "mfa_required": true, "mfa_token": "<signed, 5-min, single-use>", "phone_hint": "+91 ••••• ••210" }
-```
-
-`mfa_token` should be a signed value (e.g. `django.core.signing`) holding the user id and an
-expiry — not a JWT that grants API access.
-
-### `POST /auth/2fa/verify/`  (AllowAny, throttled)
-Request `{ "mfa_token": "...", "code": "123456" }`. Check the code with Twilio Verify
-(`verification_checks`). On success return exactly what `/auth/token/` returns today:
-
-```json
-{ "access": "...", "refresh": "...", "user": { "id": 1, "username": "...", "role": "superadmin", ... } }
-```
-
-On failure: 400 `{ "success": false, "message": "That code is not right." }`. Lock after
-5 wrong codes per `mfa_token`.
-
-### `POST /auth/2fa/resend/`  (AllowAny, throttled 1/30s)
-Request `{ "mfa_token": "..." }` → `{ "success": true }`.
-
-### Users
-Add `phone` to `AdminUserSerializer` (read/write). The dashboard's user form has the field
-ready (currently disabled).
+| § | Area | State today |
+|---|---|---|
+| 1 | Roles and permissions | **Change**: only staff/superuser flags exist |
+| 2 | Dashboard | **Change** shape; **new** trend endpoint |
+| 3 | Donations and receipts | Exists; **change** fields, masking, export permission |
+| 4 | Transactions and refunds | **New**; current refund view must change |
+| 5 | Contact enquiries | Exists; **change** statuses, allow delete |
+| 6 | Admin accounts | Exists; **change** roles, invitations, reset links |
+| 7 | Reports | **New** |
+| 8 | Foundation settings | **New** |
+| 9 | Profile, sessions, notification preferences | **New** (change-password exists) |
+| 10 | Notifications feed | **New** |
+| 11 | Audit trail | **New** (write-only for now) |
+| 12 | Email sign-in and emailed codes | **Change**: sign in by email; the code goes by email, not SMS |
 
 ---
 
-## 2. Settings — `GET/PATCH /admin/settings/`
+## 1. Roles and permissions
 
-Singleton model replacing the `ORG_*` env vars (keep env as the initial default). `GET` is
-fine for Admin too if the public `/content/site-info/` reads from it.
+Two roles. Add a `role` field (a `choices` CharField on a profile model, or a custom user
+model): `superadmin | admin`. `is_superuser` users map to `superadmin`, other `is_staff` users
+to `admin`. `UserProfileSerializer.role` returns it; `DashboardTokenObtainPairSerializer` lets
+both sign in and refuses everyone else.
+
+| Capability | Super Admin | Admin |
+|---|:-:|:-:|
+| `donations.view` (list, detail, receipt PDF, dashboard) | ✓ | ✓ |
+| `donations.manage` (resend receipt, export CSV) | ✓ | ✓ |
+| `transactions.view` | ✓ | ✓ |
+| `transactions.refund` | ✓ | |
+| `enquiries.manage` | ✓ | ✓ |
+| `reports.view` (incl. exports) | ✓ | ✓ |
+| `admins.manage` | ✓ | |
+| `settings.foundation` | ✓ | |
+
+The same table lives in `src/lib/permissions.ts`. Enforce it server-side with one permission
+class, e.g. `HasCapability("transactions.refund")`, on every view below; the frontend hiding a
+button is not protection. Return `403` with the envelope when a capability is missing.
+
+## 2. Dashboard
+
+### `GET /admin/dashboard/` (`donations.view`)
 
 ```json
 {
-  "org_name": "", "org_email": "", "org_phone": "", "org_address": "",
-  "org_pan": "", "org_80g_reg_no": "", "org_12a_reg_no": "", "org_darpan_id": "",
-  "upi_id": "", "bank_account_name": "", "bank_account_number": "", "bank_ifsc": "", "bank_name": "",
-  "social_facebook": "", "social_instagram": "", "social_linkedin": "", "social_youtube": "",
-  "notify_emails": "a@x.org, b@x.org",
-  "updated_at": "2026-11-02T10:00:00Z"
+  "kpis": {
+    "donations_inr":           { "value": 1175000, "this_month": 500, "last_month": 100500 },
+    "donors":                  { "value": 18, "this_month": 0, "last_month": 0 },
+    "successful_transactions": { "value": 226, "this_month": 1, "last_month": 15 },
+    "active_monthly":          { "value": 36, "this_month": 0, "last_month": 1 }
+  },
+  "recent_donations": [ /* 5 × DonationListItem (§3) */ ],
+  "recent_enquiries": [ /* 3 × Enquiry (§5); [] without enquiries.manage */ ]
 }
 ```
 
----
+- `donations_inr`: net of processed refunds, over paid / partly refunded / refunded donations, by `paid_at`.
+- `donors.this_month` / `last_month`: donors whose **first** successful donation fell in that month.
+- `active_monthly.value`: subscriptions with status `active`; the monthly figures count subscriptions started in that month.
 
-## 3. Audit log — `GET /admin/audit-log/`
+### `GET /admin/dashboard/trend/?from_date=YYYY-MM-DD&to_date=YYYY-MM-DD` (`donations.view`)
 
-Filters: `?action=&search=&page=`. Write a row from a mixin on every admin viewset
-(`perform_create/update/destroy`) and from login, refund, cancel and export views.
-
-```json
-{
-  "id": 1, "actor": "priya", "actor_role": "admin",
-  "action": "create|update|delete|login|refund|cancel|export",
-  "model": "GalleryImage", "object_id": "41", "object_repr": "Health camp, Madurai",
-  "changes": { "field": ["old", "new"] },
-  "ip_address": "103.21.4.10", "created_at": "..."
-}
-```
-
----
-
-## 4. Notifications log — `GET /admin/notifications/`, `POST /admin/notifications/<id>/retry/`
-
-Filters: `?channel=email|sms&status=queued|sent|failed&search=&page=`. Written by the Celery
-email tasks (`send_donation_receipt`, `send_admin_notification`) and the SMS sender.
+One row per calendar month in the range, months with nothing included as zero:
 
 ```json
-{
-  "id": 1, "channel": "email", "recipient": "meera@example.com",
-  "template": "donation_receipt", "subject": "Your 80G receipt ...",
-  "status": "sent", "error": "", "related": "Receipt BOH/2026-27/00042", "created_at": "..."
-}
+[ { "month": "2026-06", "label": "Jun 2026", "total_inr": 36500, "count": 15 } ]
 ```
 
-`retry` re-queues a failed email → `{ "success": true, "message": "Queued for retry." }`.
+## 3. Donations and receipts
 
----
+Existing: `GET /admin/donations/`, `GET /admin/donations/<uuid>/`, `GET /admin/donations/export/`,
+`GET /admin/receipts/<id>/download/`, `POST /admin/receipts/<id>/resend/`.
 
-## 5. Reconciliation
-
-### `GET /admin/webhook-events/` and `POST /admin/webhook-events/<id>/reprocess/`
-Read-only list over the existing `PaymentEvent` model. Filter `?processed=true|false`.
+**List item** adds `is_anonymous` and `transaction_id`:
 
 ```json
-{ "id": 29, "razorpay_event_id": "evt_...", "event_type": "payment.captured",
-  "processed": false, "processing_error": "Donation not found ...",
-  "received_at": "...", "processed_at": null }
+{ "id": "uuid", "donor_name": "Meera Iyer", "donor_email": "meera@example.com", "is_anonymous": false,
+  "campaign_name": "Education", "campaign_slug": "education", "amount_inr": 2000, "refunded_inr": 0,
+  "frequency": "one_time|monthly", "status": "created|paid|failed|refunded|partially_refunded",
+  "transaction_id": "TXN048210", "receipt_number": "BOH/2026-27/00042",
+  "created_at": "…", "paid_at": "…" }
 ```
 
-`reprocess` runs the stored payload through the webhook handler again (idempotent).
+- **Anonymous donors**: when the donor ticked "stay anonymous", list endpoints, the dashboard and
+  reports return `donor_name: "Anonymous donor"` and `donor_email: ""`, and search must not match
+  their hidden name. Only the detail view returns the real donor (needed for the 80G receipt).
+  Needs a `Donation.is_anonymous` field set from the donate form.
+- **Causes**: the dashboard treats each donation's campaign as its cause and expects the five
+  programs as campaigns with these slugs: `education`, `child-orphan-care`, `elderly-care`,
+  `medical-support`, `social-services` (`src/lib/causes.ts`).
+- Filters: `status`, `frequency`, `campaign__slug`, `from_date`, `to_date`, `search` (donor name,
+  email, donation UUID or its first 8 characters, transaction ID), `page`.
 
-### `GET /admin/reconciliation/?from_date=YYYY-MM-DD&to_date=YYYY-MM-DD`
-Fetch captured/refunded payments from Razorpay (`GET /v1/payments?from=&to=`, paginated)
-and compare against `Donation` rows by `razorpay_payment_id`.
+**Detail** adds:
 
 ```json
-{
-  "from_date": "2026-10-03", "to_date": "2026-11-02",
-  "razorpay_count": 128, "local_count": 127,
-  "razorpay_total_inr": 412500, "local_total_inr": 409500,
-  "mismatches": [
-    { "id": "m1", "kind": "missing_locally|status_mismatch|amount_mismatch",
-      "razorpay_payment_id": "pay_...", "donation_id": null,
-      "razorpay_status": "captured", "local_status": null,
-      "razorpay_amount_inr": 3000, "local_amount_inr": null, "captured_at": "..." }
-  ]
-}
+{ "donor": { "id": 1, "full_name": "", "email": "", "phone": "", "pan_masked": "ABC••••14K", "city": "", "state": "" },
+  "subscription": { "id": "sub_…", "status": "active", "paid_cycles": 4 } ,
+  "receipt": { "id": 5000, "receipt_number": "", "financial_year": "2026-27", "status": "sent",
+               "sent_to_email": "", "email_sent_at": "…", "pdf_ready": true },
+  "transaction": { "id": "TXN048210", "razorpay_order_id": "", "razorpay_payment_id": "", "method": "upi",
+                   "status": "success", "paid_at": "…" } }
 ```
 
----
+Return `pan_masked`, never the full PAN. `subscription` and `receipt` may be `null`.
 
-## 6. Existing endpoints worth tightening
+**Permissions**: export and resend need `donations.manage` (export is `IsSuperAdmin` today).
 
-- `GET /admin/dashboard/` returns `recent_donations` (donor names and emails) to **staff**.
-  The dashboard hides them for staff, but the API should drop that key for non-superusers.
-- `GET /admin/donations/`, `/admin/donors/`, `/admin/subscriptions/` and `/admin/receipts/`
-  are `IsAdmin`, so staff can read donor details through the API even though the dashboard
-  doesn't link to them. Switch them to `IsSuperAdmin` if staff must never see donor names.
+## 4. Transactions and refunds (new)
+
+A transaction is one Razorpay payment attempt. Today that is a `Donation` row, so these
+endpoints can read from `Donation` without a new table; `id` is a stable display ID (e.g.
+`TXN` + a zero-padded sequence) or the donation UUID.
+
+Store two things the backend doesn't keep yet, from the Razorpay payment entity in the
+`payment.captured` / `payment.failed` webhooks: `method` (`upi|card|netbanking|wallet`) and
+`error_description` (as `failure_reason`).
+
+### `GET /admin/transactions/` (`transactions.view`)
+
+Filters: `status=success|failed|pending|refunded` (`refunded` also matches
+`partially_refunded`), `from_date`, `to_date`, `search` (transaction ID, Razorpay payment or
+order ID, donor), `page`.
+
+```json
+{ "id": "TXN048210", "donation_id": "uuid", "razorpay_order_id": "order_…", "razorpay_payment_id": "pay_…",
+  "donor_name": "", "donor_email": "", "is_anonymous": false, "amount_inr": 500, "refunded_inr": 0,
+  "method": "card", "status": "success|pending|failed|refunded|partially_refunded",
+  "gateway_status": "created|captured|failed|refunded", "failure_reason": "",
+  "created_at": "…", "paid_at": "…", "has_pending_refund": false }
+```
+
+Status mapping from `Donation.status`: `created→pending`, `paid→success`, `failed→failed`,
+`partially_refunded→partially_refunded`, `refunded→refunded`.
+
+### `GET /admin/transactions/<id>/` (`transactions.view`)
+
+The list fields (with the real donor name and email) plus:
+
+```json
+{ "campaign_name": "Education", "refundable_inr": 500,
+  "refunds": [ { "id": "", "razorpay_refund_id": "rfnd_…", "amount_inr": 500, "reason": "",
+                 "status": "pending|processed|failed", "requested_by": "Ramesh Iyer",
+                 "requested_at": "…", "processed_at": null } ] }
+```
+
+`refundable_inr` = amount − processed refunds − pending refunds (0 unless the payment succeeded).
+
+### `POST /admin/transactions/<id>/refunds/` (`transactions.refund`)
+
+Request `{ "amount_inr": 500, "reason": "Donor was charged twice" }`; `reason` is required.
+
+1. Reject unless the transaction is `success` or `partially_refunded` → 400.
+2. Reject if a refund for it is already `pending` → **409** (plus the existing cache lock against double clicks).
+3. Validate `0 < amount_inr ≤ refundable_inr` → 400 with `errors.amount_inr`.
+4. Call Razorpay `create_refund`, then save a new `Refund` row with `status: "pending"` and the
+   Razorpay refund ID. **Do not touch `Donation.refunded_paise` or its status here.**
+5. Respond `{ "success": true, "message": "…", "refund": { … } }`.
+
+The `refund.processed` webhook sets the row to `processed`, sets `processed_at` and only then
+applies the amount to the donation (`apply_refund`, once per refund ID as today);
+`refund.failed` sets it to `failed`. New model: `Refund(donation FK, razorpay_refund_id unique,
+amount_paise, reason, status, requested_by FK user, requested_at, processed_at)`.
+
+> **Change to existing code:** `AdminDonationRefundView` currently calls `apply_refund`
+> straight after `create_refund`, so a donation is marked refunded before Razorpay confirms it.
+> Replace it with the flow above and remove `POST /admin/donations/<uuid>/refund/`.
+
+## 5. Contact enquiries
+
+Existing `AdminInquiryViewSet` at `/admin/inquiries/` (`enquiries.manage`).
+
+- Statuses become `new | in_progress | resolved`. Migrate `responded` and `closed` to `resolved`.
+- Allow `DELETE /admin/inquiries/<id>/` (add `"delete"` to `http_method_names`) → 204.
+- Filters used: `status`, `search` (name, email, subject, organisation), `page`.
+- `GET /admin/inquiries/<id>/` (already provided by the viewset) is used for direct links.
+
+## 6. Admin accounts
+
+Existing `/admin/users/` views (`admins.manage`).
+
+- `role` accepts the two roles (§1). Filters `role`, `is_active=true|false`, `search`.
+- **Create** takes `{first_name, last_name, username, email, role}` and **no password**. Create
+  the user with an unusable password and email a single-use set-password link (Django's
+  `PasswordResetTokenGenerator`). Respond with the user plus `"message": "Invitation sent to …"`.
+- **New** `POST /admin/users/<id>/password-reset/` emails a reset link (expires in 1 hour) →
+  `{success, message}`. Refuse for inactive users. The admin never sees or sets the password.
+- **PATCH** `{first_name, last_name, email, role}`; usernames are read-only. Refuse changing
+  your own role (400).
+- **Deactivate** must also blacklist the user's outstanding refresh tokens (simplejwt
+  `OutstandingToken` / `BlacklistedToken`) so they're signed out everywhere. Refuse
+  deactivating yourself (400).
+
+## 7. Reports (new, `reports.view`)
+
+### `GET /admin/reports/<type>/?from_date=&to_date=`
+
+`type`: `daily | monthly | yearly | cause | transactions | refunds`. Missing or reversed dates → 400.
+
+```json
+{ "type": "monthly", "from_date": "2026-04-01", "to_date": "2026-11-02",
+  "columns": [ { "key": "period", "label": "Month", "kind": "text" },
+               { "key": "net_inr", "label": "Net", "kind": "inr" } ],
+  "rows": [ { "period": "Apr 2026", "donations": 17, "gross_inr": 60000, "refunds_inr": 0, "net_inr": 60000 } ],
+  "summary": [ { "label": "Net received", "value": 484000, "kind": "inr" } ] }
+```
+
+`kind` is `text | number | inr | date | percent`; the page renders any report from this shape.
+What each type returns (the sample backend's `report()` is the reference implementation):
+
+| Type | Rows | Summary |
+|---|---|---|
+| daily / monthly / yearly | Per day with data / per month / per calendar year: donations, gross, refunds, net | count, gross, refunded, net |
+| cause | One per cause: donations, distinct donors, gross, net | as above |
+| transactions | One per status: count, amount | total, successful, failed, success rate (failed ÷ settled) |
+| refunds | One per refund requested in range: date, transaction, donor, amount, reason, status | count, processed amount, pending amount |
+
+Successful donations are counted by `paid_at`; transactions and refunds by `created_at` / `requested_at`.
+
+### `GET /admin/reports/<type>/export/?format=csv|xlsx|pdf&from_date=&to_date=`
+
+Returns the same report as a file with `Content-Disposition: attachment; filename="<type>-report-<from>-to-<to>.<ext>"`.
+Use `openpyxl` for `.xlsx` and the existing ReportLab setup (`receipts/pdf_generator.py`) for PDF.
+The sample backend sends Excel 2003 XML (`.xls`) because it can't build `.xlsx` in the browser.
+
+## 8. Foundation settings (new, `settings.foundation`)
+
+### `GET / PATCH /admin/settings/foundation/`
+
+Singleton model; seed it from the existing `ORG_*` environment variables.
+
+```json
+{ "name": "Bridge of Hope Foundation", "contact_email": "", "phone": "", "address": "",
+  "logo": "https://…/logo.png", "updated_at": "…" }
+```
+
+`PATCH` is JSON, or multipart when a new `logo` file is attached. `name` and `contact_email` are
+required. Receipt PDFs and donor emails should read from here. Never return Razorpay keys or
+other secrets from this or any settings endpoint.
+
+## 9. Profile, sessions, notification preferences (new)
+
+- `GET / PATCH /auth/me/`: `PATCH {first_name, last_name, email}` updates the signed-in user.
+  The profile also returns `password_changed_at` (store it when the password changes).
+- `PUT /auth/change-password/` exists. Field errors come back as `errors.old_password` /
+  `errors.new_password`; the form shows them inline. The current validators require 12+
+  characters, not entirely numeric, not common, not similar to the user's details.
+- `GET /auth/sessions/` → `[{ "id", "device", "ip_address", "last_active", "current" }]`, built
+  from simplejwt's `OutstandingToken` plus the user agent and IP recorded at sign-in.
+  `POST /auth/sessions/<id>/revoke/` blacklists one (400 for the current one);
+  `POST /auth/sessions/revoke-others/` blacklists all but the current one.
+- `GET / PATCH /auth/notification-preferences/` →
+  `{ "payment_failed": true, "refund_updates": true, "new_enquiry": true, "admin_changes": false }`.
+  The Celery email tasks check these before emailing each admin, and only for capabilities the
+  admin has (e.g. `new_enquiry` needs `enquiries.manage`).
+
+## 10. Notifications feed (new)
+
+- `GET /admin/notifications/` → the 12 most recent items for the signed-in admin, filtered by capability:
+
+```json
+[ { "id": "enq-120", "kind": "enquiry|payment_failed|refund|admin", "title": "New enquiry",
+    "body": "Meera Iyer: Receipt not received", "href": "/enquiries?open=120",
+    "created_at": "…", "read": false } ]
+```
+
+  Sources: new enquiries (`enquiries.manage`); failed payments in the last 21 days and processed
+  refunds (`transactions.view`); admins added, activated or deactivated (`admins.manage`).
+  `href` uses the dashboard's `?open=<id>` deep links.
+- `POST /admin/notifications/mark-read/` marks everything currently in the feed as read for this admin.
+
+## 11. Audit trail (new)
+
+Record who did what for: refunds requested and confirmed, receipt resends, exports, admin
+created / edited / role changed / activated / deactivated / reset link sent, enquiry status
+changes and deletions, and foundation settings changes. Store actor, action, object type and ID,
+changed fields (old → new), IP and time. There is no page for it in the dashboard yet; it is
+for accountability and can be read in Django admin.
+
+## 12. Email sign-in and emailed codes
+
+Changed: the dashboard signs in with an **email address**, and the second step is a 6-digit code
+**sent by email** (replacing the Twilio SMS plan). Emails must be unique per dashboard user,
+compared case-insensitively.
+
+- `POST /auth/token/` (change): accept `{ "email", "password" }` instead of `username`. After a correct
+  password, don't return tokens. Email a 6-digit code (valid 10 minutes) and return
+  `{ "mfa_required": true, "mfa_token": "<signed, 10-min, single-use>", "email_hint": "a•••@bridgeofhope.org" }`.
+  `mfa_token` is a signed value (e.g. `django.core.signing`) holding the user ID and an expiry,
+  not a JWT that grants API access. Wrong email and wrong password give the same 401 message.
+- `POST /auth/2fa/verify/` (AllowAny, throttled): `{ "mfa_token", "code" }`. On success return
+  what `/auth/token/` returns today (`{access, refresh, user}`); on failure 400
+  `{ "success": false, "message": "That code is not right." }`. Lock after 5 wrong codes per token.
+- `POST /auth/2fa/resend/` (AllowAny, throttled 1 per 30s): `{ "mfa_token" }` → `{ "success": true }`,
+  emailing a fresh code.
+- Changing a user's email (profile or admin PATCH) changes how they sign in; reject an email
+  another account already uses.

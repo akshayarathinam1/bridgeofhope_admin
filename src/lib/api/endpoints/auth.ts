@@ -1,22 +1,22 @@
 import { api, tokens } from "@/lib/api/client";
 import { USE_MOCKS } from "@/lib/config";
 import { mock2fa } from "@/lib/api/mocks/two-factor";
-import type { LoginResponse, MfaChallenge, UserProfile } from "@/types/api";
+import type { ActionResult, LoginResponse, MfaChallenge, NotificationPrefs, SessionInfo, UserProfile } from "@/types/api";
 
 /** Step 1 result: either a 2FA challenge to complete, or (backend without 2FA) a finished login. */
 export type PasswordStep =
-  | { kind: "challenge"; mfaToken: string; phoneHint: string; mocked: boolean }
+  | { kind: "challenge"; mfaToken: string; emailHint: string; mocked: boolean }
   | { kind: "done"; user: UserProfile };
 
-export async function loginWithPassword(username: string, password: string): Promise<PasswordStep> {
+export async function loginWithPassword(email: string, password: string): Promise<PasswordStep> {
   const data = await api<LoginResponse | MfaChallenge>("auth/token/", {
     method: "POST",
-    body: { username, password },
+    body: { email: email.trim(), password },
     auth: false,
   });
 
   if ("mfa_required" in data) {
-    return { kind: "challenge", mfaToken: data.mfa_token, phoneHint: data.phone_hint, mocked: false };
+    return { kind: "challenge", mfaToken: data.mfa_token, emailHint: data.email_hint, mocked: false };
   }
   if (USE_MOCKS) {
     // Backend issued tokens straight away (no 2FA yet): hold them until the simulated code is entered.
@@ -54,8 +54,20 @@ export async function logout(): Promise<void> {
   }
 }
 
+export const updateProfile = (values: Pick<UserProfile, "first_name" | "last_name" | "email">) =>
+  api<UserProfile>("auth/me/", { method: "PATCH", body: values });
+
 export const changePassword = (old_password: string, new_password: string) =>
-  api<{ success: boolean; message: string }>("auth/change-password/", {
-    method: "PUT",
-    body: { old_password, new_password },
-  });
+  api<ActionResult>("auth/change-password/", { method: "PUT", body: { old_password, new_password } });
+
+export const sessionsApi = {
+  list: () => api<SessionInfo[]>("auth/sessions/"),
+  revoke: (id: string) => api<ActionResult>(`auth/sessions/${id}/revoke/`, { method: "POST" }),
+  revokeOthers: () => api<ActionResult>("auth/sessions/revoke-others/", { method: "POST" }),
+};
+
+export const notificationPrefsApi = {
+  get: () => api<NotificationPrefs>("auth/notification-preferences/"),
+  update: (values: Partial<NotificationPrefs>) =>
+    api<NotificationPrefs>("auth/notification-preferences/", { method: "PATCH", body: values }),
+};

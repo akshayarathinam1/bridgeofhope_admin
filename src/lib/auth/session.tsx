@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useQueryClient } from "@tanstack/react-query";
 import { refreshAccess, tokens } from "@/lib/api/client";
 import { fetchMe, logout as apiLogout } from "@/lib/api/endpoints/auth";
+import { can, type Capability } from "@/lib/permissions";
 import type { Role, UserProfile } from "@/types/api";
 
 type Status = "loading" | "authenticated" | "anonymous";
@@ -12,7 +13,8 @@ interface Session {
   status: Status;
   user: UserProfile | null;
   role: Role | null;
-  isSuperadmin: boolean;
+  can: (capability: Capability) => boolean;
+  /** Sign in, or replace the profile after the user edits it. */
   signIn: (user: UserProfile) => void;
   signOut: () => Promise<void>;
 }
@@ -57,7 +59,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Session>(() => {
     const role = user && user.role !== "user" ? user.role : null;
-    return { status, user, role, isSuperadmin: role === "superadmin", signIn, signOut };
+    return { status, user, role, can: (capability) => can(role, capability), signIn, signOut };
   }, [status, user, signIn, signOut]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

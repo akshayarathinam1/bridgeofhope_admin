@@ -1,6 +1,8 @@
 "use client";
 
 import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api/client";
 
@@ -8,6 +10,40 @@ export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.detail;
   if (err instanceof Error) return err.message;
   return "Something went wrong.";
+}
+
+/** Field-level messages from a 400 response, keyed by field name, for inline errors. */
+export function fieldErrors(err: unknown): Record<string, string> {
+  if (!(err instanceof ApiError)) return {};
+  const out: Record<string, string> = {};
+  for (const [field, value] of Object.entries(err.errors)) {
+    const first = Array.isArray(value) ? value[0] : value;
+    if (typeof first === "string") out[field] = first;
+  }
+  return out;
+}
+
+/** Keep a list page's open record in the URL (?open=id), so links can point straight at it. */
+export function useOpenParam() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const value = params.get("open");
+  const set = (id: string | number | null) => router.replace(id == null ? pathname : `${pathname}?open=${id}`, { scroll: false });
+  return [value, set] as const;
+}
+
+/** Whether a CSS media query matches, e.g. "(min-width: 1280px)". False during server render. */
+export function useMediaQuery(query: string) {
+  return useSyncExternalStore(
+    (onChange) => {
+      const list = window.matchMedia(query);
+      list.addEventListener("change", onChange);
+      return () => list.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
 }
 
 /** Mutation that toasts on success/failure and refreshes the given queries. */
@@ -23,6 +59,7 @@ export function useAction<TArgs, TResult>(
       const msg = typeof success === "function" ? success(result) : success;
       if (msg) toast.success(msg);
     },
-    onError: (err) => toast.error(errorMessage(err)),
+    // Field errors are shown beside their fields; the toast only points at them.
+    onError: (err) => toast.error(Object.keys(fieldErrors(err)).length ? "Check the highlighted fields." : errorMessage(err)),
   });
 }

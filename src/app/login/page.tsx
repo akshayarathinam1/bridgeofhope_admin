@@ -1,14 +1,20 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
-import { HeartHandshake, KeyRound, Smartphone } from "lucide-react";
-import { Button, Field, Input } from "@/components/ui/primitives";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { ChevronRight, KeyRound, Lock, Mail } from "lucide-react";
+import { AuthShowcase } from "@/components/auth/AuthShowcase";
+import { Button } from "@/components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import { Spinner } from "@/components/ui/spinner";
 import { loginWithPassword, resendCode, verifyCode, type PasswordStep } from "@/lib/api/endpoints/auth";
 import { MOCK_CODE } from "@/lib/api/mocks/two-factor";
 import { USE_MOCKS } from "@/lib/config";
 import { useSession } from "@/lib/auth/session";
 import { errorMessage } from "@/lib/hooks";
+import { cn } from "@/lib/utils";
 
 type Challenge = Extract<PasswordStep, { kind: "challenge" }>;
 
@@ -18,6 +24,7 @@ export default function LoginPage() {
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     if (status === "authenticated") router.replace("/");
@@ -29,7 +36,7 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const step = await loginWithPassword(String(form.get("username")), String(form.get("password")));
+      const step = await loginWithPassword(String(form.get("email")), String(form.get("password")));
       if (step.kind === "done") signIn(step.user);
       else setChallenge(step);
     } catch (err) {
@@ -46,7 +53,10 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      signIn(await verifyCode(challenge, code));
+      const user = await verifyCode(challenge, code);
+      // Next keeps this page's state after navigating away, so reset to the email step for the next sign-in.
+      setChallenge(null);
+      signIn(user);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -55,46 +65,69 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-12">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <span className="mb-3 flex size-12 items-center justify-center rounded-xl bg-brand text-white">
-            <HeartHandshake className="size-6" />
-          </span>
-          <h1 className="text-xl font-semibold text-ink">Bridge of Hope Admin</h1>
-          <p className="mt-1 text-sm text-muted">
-            {challenge ? "Step 2 of 2 · Phone code" : "Step 1 of 2 · Password"}
-          </p>
-        </div>
+    // White behind both columns, so it shows through the left panel's curved corners.
+    <main className="grid min-h-dvh bg-card lg:grid-cols-2">
+      <AuthShowcase />
 
-        <div className="rounded-2xl border border-line bg-surface p-6 shadow-sm">
+      <div className="flex flex-col items-center justify-center px-6 py-10 sm:px-10">
+        <div className="w-full max-w-sm">
+          <div className="mb-5 flex justify-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="Bridge of Hope Foundation" className="h-12 w-auto" />
+          </div>
+
+          <div className="mb-7 text-center">
+            <h1 className="text-[26px] font-semibold tracking-tight text-navy">{challenge ? "Check your email" : "Welcome back"}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {challenge ? `We sent a 6-digit code to ${challenge.emailHint}` : "Sign in to the admin console"}
+            </p>
+          </div>
+
           {!challenge ? (
             // Distinct keys stop React reusing the password <input> as the code field.
             <form key="password" onSubmit={onPassword} className="space-y-4">
-              <Field label="Username">
-                <Input name="username" autoComplete="username" required autoFocus />
-              </Field>
-              <Field label="Password">
-                <Input name="password" type="password" autoComplete="current-password" required />
-              </Field>
+              <IconField id="email" label="Email address" icon={<Mail />} tone="navy">
+                <InputGroupInput id="email" name="email" type="email" autoComplete="username" required autoFocus placeholder="you@example.org" />
+              </IconField>
+              <div>
+                <IconField
+                  id="password"
+                  label="Password"
+                  icon={<Lock />}
+                  tone="orange"
+                  trailing={
+                    <InputGroupButton size="sm" onClick={() => setShowPassword((v) => !v)} aria-pressed={showPassword} className="h-8 px-2.5 text-[13px] text-navy hover:text-orange">
+                      {showPassword ? "Hide" : "Show"}
+                    </InputGroupButton>
+                  }
+                >
+                  <InputGroupInput id="password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required placeholder="••••••••" />
+                </IconField>
+                <div className="mt-2 flex justify-end">
+                  <HelpPopover trigger="Forgot password?" title="Reset your password" className="text-navy">
+                    Ask a Super Admin to send you a reset link from Admin Management. The link works once and expires after an hour.
+                  </HelpPopover>
+                </div>
+              </div>
               {USE_MOCKS && (
-                <p className="rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent-dark">
-                  Sample data mode: sign in as dev_superadmin (everything) or dev_staff (Staff) with any password.
+                <p className="rounded-control bg-orange-soft px-3 py-2 text-xs leading-relaxed text-orange-dark">
+                  Sample data mode. Sign in with any password as akshaya@bridgeofhope.example (Super Admin) or priya@bridgeofhope.example (Admin).
                 </p>
               )}
-              {error && <p className="text-sm text-danger">{error}</p>}
-              <Button type="submit" loading={busy} className="w-full" icon={<KeyRound className="size-4" />}>
-                Continue
-              </Button>
+              {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+              <SubmitButton busy={busy}>Continue</SubmitButton>
+              <p className="pt-1 text-center text-[13px] text-navy">
+                Need access?{" "}
+                <HelpPopover trigger="Ask your super admin" title="Getting an account" className="text-orange">
+                  A Super Admin adds you from Admin Management. You&apos;ll get an email invitation to set your own password.
+                </HelpPopover>
+              </p>
             </form>
           ) : (
             <form key="code" onSubmit={onCode} className="space-y-4">
-              <p className="flex gap-2 text-sm text-muted">
-                <Smartphone className="mt-0.5 size-4 shrink-0 text-brand" />
-                We sent a 6-digit code to {challenge.phoneHint}.
-              </p>
-              <Field label="Code">
-                <Input
+              <IconField id="code" label="Code" icon={<KeyRound />} tone="navy">
+                <InputGroupInput
+                  id="code"
                   name="code"
                   inputMode="numeric"
                   autoComplete="one-time-code"
@@ -102,32 +135,89 @@ export default function LoginPage() {
                   maxLength={7}
                   required
                   autoFocus
-                  className="text-center text-lg tracking-[0.4em]"
+                  placeholder="000000"
+                  className="text-lg tracking-[0.4em]"
                 />
-              </Field>
+              </IconField>
               {challenge.mocked && (
-                <p className="rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent-dark">
-                  Preview mode: the backend doesn&apos;t send SMS yet. Enter {MOCK_CODE}.
+                <p className="rounded-control bg-orange-soft px-3 py-2 text-xs text-orange-dark">
+                  Preview mode: the backend doesn&apos;t send codes yet. Enter {MOCK_CODE}.
                 </p>
               )}
-              {error && <p className="text-sm text-danger">{error}</p>}
-              <Button type="submit" loading={busy} className="w-full">Verify and sign in</Button>
-              <div className="flex justify-between text-sm">
-                <button type="button" className="text-muted hover:text-ink" onClick={() => { setChallenge(null); setError(null); }}>
+              {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+              <SubmitButton busy={busy}>Verify and sign in</SubmitButton>
+              <div className="flex justify-between">
+                <Button variant="link" size="sm" className="h-auto px-0 font-normal text-muted-foreground hover:text-navy" onClick={() => { setChallenge(null); setError(null); }}>
                   Back
-                </button>
-                <button
-                  type="button"
-                  className="text-brand hover:underline"
+                </Button>
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="h-auto px-0 text-navy hover:text-orange"
                   onClick={() => resendCode(challenge).catch((err) => setError(errorMessage(err)))}
                 >
                   Resend code
-                </button>
+                </Button>
               </div>
             </form>
           )}
+
+          <p className="mt-8 border-t pt-5 text-center text-xs text-muted-foreground">Protected by a 6-digit email code on every sign-in</p>
         </div>
       </div>
     </main>
+  );
+}
+
+/** Label above an input group whose leading addon is a coloured icon tile. */
+function IconField({ id, label, icon, tone, trailing, children }: { id: string; label: string; icon: ReactNode; tone: "navy" | "orange"; trailing?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="font-semibold">{label}</Label>
+      <InputGroup className="h-12 bg-page/60">
+        <InputGroupAddon className="pl-2">
+          <span className={cn("flex size-8 items-center justify-center rounded-md text-white [&>svg]:size-4", tone === "navy" ? "bg-navy" : "bg-orange")} aria-hidden>
+            {icon}
+          </span>
+        </InputGroupAddon>
+        {children}
+        {trailing && <InputGroupAddon align="inline-end">{trailing}</InputGroupAddon>}
+      </InputGroup>
+    </div>
+  );
+}
+
+/** Underlined text that opens a short explanation, for help that has no page of its own. */
+function HelpPopover({ trigger, title, className, children }: { trigger: string; title: string; className?: string; children: ReactNode }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className={cn("rounded-sm text-[13px] font-medium underline underline-offset-2 outline-none hover:no-underline focus-visible:ring-3 focus-visible:ring-ring/50", className)}>
+          {trigger}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72">
+        <PopoverHeader>
+          <PopoverTitle className="text-navy">{title}</PopoverTitle>
+          <PopoverDescription className="text-[13px] leading-relaxed">{children}</PopoverDescription>
+        </PopoverHeader>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function SubmitButton({ busy, children }: { busy: boolean; children: ReactNode }) {
+  return (
+    <Button
+      type="submit"
+      variant="navy"
+      size="lg"
+      disabled={busy}
+      className="group mt-1 h-12 w-full rounded-xl bg-linear-to-b from-navy to-navy-dark text-[15px] font-semibold shadow-lg shadow-navy/25 hover:shadow-navy/40 disabled:opacity-70"
+    >
+      {busy && <Spinner aria-hidden role={undefined} />}
+      {children}
+      {!busy && <ChevronRight className="transition-transform group-hover:translate-x-0.5" aria-hidden />}
+    </Button>
   );
 }

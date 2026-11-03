@@ -1,33 +1,150 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
-/* Bridge of Hope admin — brand: navy #222A59, orange #FF6100 (matches the public site). */
-@theme {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-
-  --color-brand: #222a59;
-  --color-brand-dark: #171d3e;
-  --color-brand-soft: #eeeffe;
-
-  --color-accent: #ff6100;
-  --color-accent-dark: #b34400;
-  --color-accent-soft: #fff1e6;
-
-  --color-ink: #1b2040;
-  --color-muted: #646a85;
-  --color-line: #e3e5ee;
-  --color-subtle: #f4f5f9;
-  --color-surface: #ffffff;
-  --color-page: #f7f8fb;
-
-  --color-success: #12784a;
-  --color-success-soft: #e3f5ec;
-  --color-danger: #c62a2a;
-  --color-danger-soft: #fdeaea;
+/*
+ * Bridge of Hope admin — brand tokens.
+ * Navy #222A59 carries the identity, orange #FF6100 marks actions and active states,
+ * white and light grey are the surfaces. Secondary text uses a darker step of the brand
+ * grey (#5C6565) so 12–14px labels reach 4.5:1; #747E7E itself is kept for icons.
+ *
+ * shadcn/ui reads the semantic variables in :root; the brand names below stay available
+ * as utilities (bg-navy, text-orange, bg-success-soft…) for what shadcn has no slot for.
+ */
+:root {
+  --background: #f4f5f9;
+  --foreground: #222a59;
+  --card: #ffffff;
+  --card-foreground: #222a59;
+  --popover: #ffffff;
+  --popover-foreground: #222a59;
+  --primary: #ff6100;
+  --primary-foreground: #ffffff;
+  --secondary: #eceef6;
+  --secondary-foreground: #222a59;
+  --muted: #f4f5f9;
+  --muted-foreground: #5c6565;
+  --accent: #f4f5f9;
+  --accent-foreground: #222a59;
+  --destructive: #b13a3a;
+  --border: #e7e9f0;
+  --input: #e7e9f0;
+  --ring: #ff6100;
+  --radius: 0.5rem;
 }
 
-body {
-  background: var(--color-page);
-  color: var(--color-ink);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-control: 8px;
+  --radius-panel: 14px;
+
+  --color-navy: #222a59;
+  --color-navy-dark: #1a2047;
+  --color-navy-soft: #eceef6;
+  --color-orange: #ff6100;
+  --color-orange-dark: #e65700;
+  --color-orange-soft: #fff1e8;
+  --color-grey: #747e7e;
+  --color-line: var(--border);
+  --color-page: var(--background);
+  --color-surface: var(--card);
+
+  /* Status: muted, never louder than the brand. */
+  --color-success: #2e7d4f;
+  --color-success-soft: #e9f5ee;
+  --color-pending: #8a5a00;
+  --color-pending-soft: #fdf3df;
+  --color-danger: #b13a3a;
+  --color-danger-soft: #fbecec;
+  --color-neutral: #5c6565;
+  --color-neutral-soft: #eef0f1;
+
+  /* Cards float on the page with a hairline ring and a soft shadow instead of a hard border. */
+  --shadow-card: 0 0 0 1px rgb(34 42 89 / 0.06), 0 1px 2px rgb(34 42 89 / 0.04), 0 4px 16px -8px rgb(34 42 89 / 0.08);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/*
+ * Sign-in showcase motion. Used as animate-* utilities, always behind motion-safe: so the
+ * illustration holds still for people who ask for reduced motion.
+ */
+@theme {
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-bob: bob 4.5s ease-in-out infinite;
+  --animate-shimmer: shimmer 2.4s linear infinite;
+  --animate-glow: glow 7s ease-in-out infinite;
+  --animate-feed-in: feed-in 600ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-12px); }
+  }
+  @keyframes bob {
+    0%, 100% { transform: translate(0, 0) rotate(0deg); }
+    50% { transform: translate(0, -8px) rotate(-4deg); }
+  }
+  @keyframes shimmer {
+    from { background-position: 150% 0; }
+    to { background-position: -50% 0; }
+  }
+  @keyframes glow {
+    0%, 100% { opacity: 0.55; transform: scale(1); }
+    50% { opacity: 0.9; transform: scale(1.08); }
+  }
+  @keyframes feed-in {
+    from { opacity: 0; max-height: 0; transform: translateY(-10px) scale(0.97); }
+    to { opacity: 1; max-height: 64px; transform: none; }
+  }
 }
