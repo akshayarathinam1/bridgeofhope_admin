@@ -41,21 +41,25 @@ export interface ActionResult {
   message: string;
 }
 
-/** What a set-password link is for: accepting an invitation, or a reset sent by a Super Admin. */
-export interface PasswordSetupInfo {
-  purpose: "invite" | "reset";
-  email: string;
-  first_name: string;
-}
-
-/** Sample data mode only: the mock backend returns the link it would have emailed. */
-export interface MockEmailPreview {
-  preview_url?: string;
-}
-
 // ---------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------
+
+export interface DashboardAlert {
+  kind: "payment_failed" | "subscription_halted" | "enquiries_waiting";
+  tone: "danger" | "pending";
+  title: string;
+  body: string;
+  href: string;
+}
+
+export interface DashboardActivity {
+  kind: "donation" | "payment_failed" | "enquiry";
+  at: string;
+  title: string;
+  body: string;
+  href: string;
+}
 
 /** All-time value plus this month and last month, for the comparison line. */
 export interface Kpi {
@@ -79,6 +83,19 @@ export interface DashboardStats {
     /** All transaction attempts count — Superadmin dashboard */
     total_transactions?: Kpi;
   };
+  /** Super Admin overview cards. */
+  overview?: {
+    /** The homepage impact counter about children, e.g. {value: "400+", label: "Children in school"}; null when there isn't one. */
+    total_children: { value: string; label: string } | null;
+    /** Active Staff (admin role) accounts. */
+    staff_members: number;
+    /** Unique donors with a successful donation in the last 12 months. */
+    active_donors: number;
+  };
+  /** Things to act on, most urgent first; empty when all is well. */
+  alerts?: DashboardAlert[];
+  /** Latest donations, failed payments and enquiries, newest first. */
+  activity?: DashboardActivity[];
   txn_summary?: {
     success_rate: number;
     failed_count: number;
@@ -229,6 +246,7 @@ export interface VolunteerApp {
   message: string;      // "<motivation>\n\nArea of interest: <area>\n\nAvailability: <slot>"
   status: VolunteerStatus;
   admin_notes: string;
+  ip_address?: string;
   created_at: string;
   updated_at: string;
 }

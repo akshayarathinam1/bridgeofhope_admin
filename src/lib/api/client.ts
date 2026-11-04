@@ -1,4 +1,4 @@
-import { API_BASE_URL, USE_MOCKS, isMocked } from "@/lib/config";
+import { API_BASE_URL, MOCK_AUTH, isMocked } from "@/lib/config";
 import { mockFetch } from "@/lib/api/mocks/backend";
 
 const REFRESH_KEY = "boh_admin_refresh";
@@ -21,7 +21,8 @@ export class ApiError extends Error {
   /** First field-level message, falling back to the envelope message. */
   get detail(): string {
     for (const [field, value] of Object.entries(this.errors)) {
-      if (field === "detail") continue;
+      // Envelope keys ({success, message, detail}), not form fields.
+      if (field === "detail" || field === "message" || field === "success") continue;
       const first = Array.isArray(value) ? value[0] : value;
       if (typeof first === "string") return field === "non_field_errors" ? first : `${field}: ${first}`;
     }
@@ -68,7 +69,7 @@ export async function refreshAccess(): Promise<string | null> {
 
   refreshPromise = (async () => {
     try {
-      const res = USE_MOCKS
+      const res = MOCK_AUTH
         ? await mockFetch({ method: "POST", path: "auth/token/refresh/", body: { refresh }, token: null })
         : await fetch(`${API_BASE_URL}/auth/token/refresh/`, {
             method: "POST",

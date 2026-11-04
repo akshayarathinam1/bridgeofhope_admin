@@ -13,12 +13,12 @@ npm run dev
 ```
 
 With `NEXT_PUBLIC_USE_MOCKS=true` (the default) every request is answered by an in-memory
-sample backend (`src/lib/api/mocks/backend.ts`) and no Django server is needed. Sign in with any
-password as one of these, then enter `000000` as the emailed code:
+sample backend (`src/lib/api/mocks/backend.ts`) and no Django server is needed. Sign in with one
+of these emails (there are no passwords), then enter `000000` as the emailed code:
 
 | Email | Role |
 |---|---|
-| `akshaya@bridgeofhope.example` | Super Admin |
+| `rathinamakshaya4@gmail.com` | Super Admin |
 | `priya@bridgeofhope.example` | Admin |
 
 Changes you make last until the page reloads. Refunds stay pending for about 8 seconds and then
@@ -45,7 +45,7 @@ backend all read it; the Django API must enforce the same rules (contract §1).
 
 ## Layout
 
-- `src/app/login`: email and password, then an emailed code; `src/components/auth/AuthShowcase.tsx` is the animated left panel
+- `src/app/login`: email, then a 6-digit emailed code (no passwords); `src/components/auth/AuthShowcase.tsx` is the animated left panel
 - `src/app/(dashboard)/*`: one folder per module
 - `src/components/layout/Shell.tsx`: sidebar (collapsible; a drawer on phones) and top bar
 - `src/components/ui/`: shadcn/ui components (Radix), restyled to the brand

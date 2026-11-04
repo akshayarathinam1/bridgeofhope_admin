@@ -1,14 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeftRight, HandHeart, Mail, Search, UserRound } from "lucide-react";
+import { HandHeart, Mail, Search, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Spinner } from "@/components/ui/spinner";
 import { leaveUnsaved } from "@/hooks/use-unsaved-changes";
-import { adminsApi, donationsApi, enquiriesApi, transactionsApi } from "@/lib/api/endpoints/admin";
+import { adminsApi, donationsApi, enquiriesApi } from "@/lib/api/endpoints/admin";
 import { useSession } from "@/lib/auth/session";
 import { formatINR, shortId } from "@/lib/format";
 import { navFor } from "@/lib/nav";
@@ -45,10 +45,9 @@ export function CommandMenu() {
   const searching = query.length >= 2;
   const active = open && searching;
   const donations = useRecordSearch("donations", query, active && can("donations.view"), donationsApi.list);
-  const transactions = useRecordSearch("transactions", query, active && can("transactions.view"), transactionsApi.list);
   const enquiries = useRecordSearch("enquiries", query, active && can("enquiries.manage"), enquiriesApi.list);
   const admins = useRecordSearch("admins", query, active && can("admins.manage"), adminsApi.list);
-  const loading = searching && [donations, transactions, enquiries, admins].some((r) => r.isFetching);
+  const loading = searching && [donations, enquiries, admins].some((r) => r.isFetching);
 
   const pages = (role ? navFor(role) : []).filter((item) => item.label.toLowerCase().includes(text.trim().toLowerCase()));
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -100,12 +99,6 @@ export function CommandMenu() {
                 <CommandItem key={d.id} value={`donation ${d.id}`} onSelect={() => go(`/donations?open=${d.id}`)}>
                   <HandHeart aria-hidden />
                   <Line title={d.donor_name} meta={`${formatINR(d.amount_inr)} · #${shortId(d.id)}`} />
-                </CommandItem>
-              )} />
-              <Results heading="Transactions" items={transactions.data?.results} render={(t) => (
-                <CommandItem key={t.id} value={`transaction ${t.id}`} onSelect={() => go(`/transactions?open=${t.id}`)}>
-                  <ArrowLeftRight aria-hidden />
-                  <Line title={t.id} meta={`${t.donor_name} · ${formatINR(t.amount_inr)}`} />
                 </CommandItem>
               )} />
               <Results heading="Enquiries" items={enquiries.data?.results} render={(e) => (

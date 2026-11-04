@@ -1,9 +1,8 @@
 "use client";
 
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
-import { KeyRound, Mail, Pencil, ShieldCheck, UserCog, UserPlus, type LucideIcon } from "lucide-react";
+import { Pencil, ShieldCheck, UserCog, UserPlus, type LucideIcon } from "lucide-react";
 import { useCallback, useState, type FormEvent } from "react";
-import { toast } from "sonner";
 import { DataTable, Pagination } from "@/components/shared/data-table";
 import { DetailList } from "@/components/shared/detail";
 import { SearchInput } from "@/components/shared/filters";
@@ -25,7 +24,7 @@ import { confirmDiscard, useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { fieldErrors, useAction } from "@/lib/hooks";
 import { ROLES, ROLE_DESCRIPTION, ROLE_LABEL } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
-import type { AdminUser, MockEmailPreview, Role } from "@/types/api";
+import type { AdminUser, Role } from "@/types/api";
 
 const fullName = (u: AdminUser) => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username;
 
@@ -41,8 +40,8 @@ const STATUS_FILTERS = [
   { value: "false", label: "Deactivated" },
 ];
 
-/** Active but never signed in: the invitation hasn't been used yet. */
-const invitePending = (u: AdminUser) => u.is_active && !u.last_login;
+/** Active but never signed in yet. */
+const neverSignedIn = (u: AdminUser) => u.is_active && !u.last_login;
 
 export default function AdminsPage() {
   const { user: me } = useSession();
@@ -75,7 +74,7 @@ export default function AdminsPage() {
     <>
       <PageHeader
         eyebrow="Governance & security"
-        title="Users and roles"
+        title="Admin Management"
         description="Who can sign in to this dashboard, what role each person holds, and whether their account is active."
         actions={<Button onClick={() => setEditing("new")}><UserPlus /> Add administrator</Button>}
       />
@@ -124,7 +123,7 @@ export default function AdminsPage() {
                   <span
                     className={cn(
                       "flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-                      !u.is_active ? "bg-page text-grey" : invitePending(u) ? "bg-orange-soft text-orange" : "bg-navy-soft text-navy",
+                      !u.is_active ? "bg-page text-grey" : neverSignedIn(u) ? "bg-orange-soft text-orange" : "bg-navy-soft text-navy",
                     )}
                     aria-hidden
                   >
@@ -147,7 +146,7 @@ export default function AdminsPage() {
               header: "Activity",
               cell: (u) => (
                 <span className="leading-tight">
-                  <span className={cn("block text-[13px]", invitePending(u) ? "font-medium text-orange-dark" : "text-navy")}>
+                  <span className={cn("block text-[13px]", neverSignedIn(u) ? "font-medium text-orange-dark" : "text-navy")}>
                     {u.last_login ? `Signed in ${timeAgo(u.last_login)}` : "Never signed in"}
                   </span>
                   <span className="text-xs text-muted-foreground">Joined {formatDate(u.date_joined, "MMM yyyy")}</span>
@@ -242,27 +241,15 @@ function RolePill({ role }: { role: Role }) {
 
 function AccountStatus({ admin }: { admin: AdminUser }) {
   if (!admin.is_active) return <ToneBadge tone="neutral">Deactivated</ToneBadge>;
-  if (invitePending(admin)) return <ToneBadge tone="pending">Invite pending</ToneBadge>;
+  if (neverSignedIn(admin)) return <ToneBadge tone="pending">Not signed in yet</ToneBadge>;
   return <ToneBadge tone="success">Active</ToneBadge>;
 }
 
-/** Sample data mode sends no email, so offer the link the email would have carried. */
-function offerPreviewLink({ preview_url }: MockEmailPreview) {
-  if (!preview_url) return;
-  toast.info("Sample data mode: no email was sent.", {
-    description: "Open the link the email would have contained.",
-    action: { label: "Open link", onClick: () => window.open(preview_url, "_blank", "noopener") },
-    duration: 15_000,
-  });
-}
-
 function AdminPanel({ admin, isSelf, onEdit, onClose }: { admin: AdminUser; isSelf: boolean; onEdit: () => void; onClose: () => void }) {
-  const [confirm, setConfirm] = useState<"status" | "reset" | "invite" | null>(null);
+  const [confirm, setConfirm] = useState<"status" | null>(null);
   const setActive = useAction(() => adminsApi.setActive(admin.id, !admin.is_active), { invalidate: [["admins"], ["notifications"]], success: (r) => r.message });
-  const reset = useAction(() => adminsApi.sendPasswordReset(admin.id), { success: (r) => r.message });
-  const resendInvite = useAction(() => adminsApi.resendInvite(admin.id), { success: (r) => r.message });
   const done = () => setConfirm(null);
-  const pending = invitePending(admin);
+  const pending = neverSignedIn(admin);
 
   return (
     <DetailSheet
@@ -276,11 +263,6 @@ function AdminPanel({ admin, isSelf, onEdit, onClose }: { admin: AdminUser; isSe
             <Button variant={admin.is_active ? "destructive" : "outline"} onClick={() => setConfirm("status")} className="sm:mr-auto">
               {admin.is_active ? "Deactivate" : "Activate"}
             </Button>
-          )}
-          {pending ? (
-            <Button variant="outline" onClick={() => setConfirm("invite")}><Mail /> Resend invitation</Button>
-          ) : (
-            admin.is_active && <Button variant="outline" onClick={() => setConfirm("reset")}><KeyRound /> Send password reset</Button>
           )}
           <Button onClick={onEdit}>Edit details</Button>
         </>
@@ -300,7 +282,7 @@ function AdminPanel({ admin, isSelf, onEdit, onClose }: { admin: AdminUser; isSe
         />
         {pending && (
           <p className="rounded-control bg-orange-soft px-3 py-2 text-[13px] leading-relaxed text-orange-dark">
-            {admin.first_name || admin.username} hasn&apos;t accepted their invitation yet. Invitation links expire after 3 days; resend one if it was lost or has expired.
+            {admin.first_name || admin.username} hasn&apos;t signed in yet. They sign in on the login page with {admin.email} and the 6-digit code we email them. There&apos;s no password to set.
           </p>
         )}
         {isSelf && <p className="text-[13px] text-muted-foreground">This is your account. Another Super Admin has to change your role or deactivate it.</p>}
@@ -314,27 +296,7 @@ function AdminPanel({ admin, isSelf, onEdit, onClose }: { admin: AdminUser; isSe
         loading={setActive.isPending}
         onClose={done}
         onConfirm={() => setActive.mutate(undefined, { onSuccess: done })}
-        message={admin.is_active ? "They'll be signed out everywhere and won't be able to sign in until an admin activates them again." : "They'll be able to sign in again with their existing password."}
-      />
-      <ConfirmDialog
-        open={confirm === "reset"}
-        title="Send a password reset link?"
-        danger={false}
-        confirmLabel="Send link"
-        loading={reset.isPending}
-        onClose={done}
-        onConfirm={() => reset.mutate(undefined, { onSuccess: (r) => { done(); offerPreviewLink(r); } })}
-        message={`We'll email ${admin.email} a link to choose a new password. It works once and expires after an hour. Their current password keeps working until they use it.`}
-      />
-      <ConfirmDialog
-        open={confirm === "invite"}
-        title="Resend the invitation?"
-        danger={false}
-        confirmLabel="Resend invitation"
-        loading={resendInvite.isPending}
-        onClose={done}
-        onConfirm={() => resendInvite.mutate(undefined, { onSuccess: (r) => { done(); offerPreviewLink(r); } })}
-        message={`We'll email ${admin.email} a new link to set their password. It expires after 3 days, and any earlier invitation link stops working.`}
+        message={admin.is_active ? "They'll be signed out everywhere and won't be able to sign in until an admin activates them again." : "They'll be able to sign in again with a code emailed to their address."}
       />
     </DetailSheet>
   );
@@ -374,10 +336,7 @@ function AdminForm({ admin, isSelf, onClose }: { admin: AdminUser | null; isSelf
     setErrors(next);
     if (Object.keys(next).length) return;
     save.mutate(undefined, {
-      onSuccess: (r) => {
-        onClose();
-        if (!admin) offerPreviewLink(r as MockEmailPreview);
-      },
+      onSuccess: () => onClose(),
       onError: (err) => setErrors(fieldErrors(err)),
     });
   }
@@ -387,7 +346,7 @@ function AdminForm({ admin, isSelf, onClose }: { admin: AdminUser | null; isSelf
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{admin ? `Edit ${fullName(admin)}` : "Add admin"}</DialogTitle>
-          <DialogDescription className="sr-only">{admin ? "Change this administrator's details and role." : "Invite a new administrator by email."}</DialogDescription>
+          <DialogDescription className="sr-only">{admin ? "Change this administrator's details and role." : "Add a new administrator. They sign in with their email and an emailed code."}</DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -401,7 +360,7 @@ function AdminForm({ admin, isSelf, onClose }: { admin: AdminUser | null; isSelf
           <FormField label="Username" required={!admin} error={errors.username} hint={admin ? "Usernames can't be changed." : "Shown in the dashboard. It can't be changed later."}>
             <Input value={form.username} disabled={!!admin} onChange={(e) => set("username", e.target.value.trim())} autoComplete="off" placeholder="e.g. priya.s" />
           </FormField>
-          <FormField label="Email" required error={errors.email} hint={admin ? "Used to sign in, along with the emailed code." : "Used to sign in. We'll send an invitation here so they can set their own password."}>
+          <FormField label="Email" required error={errors.email} hint={admin ? "Used to sign in, along with the emailed code." : "They'll sign in with this email and a 6-digit code we send to it."}>
             <Input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} autoComplete="off" placeholder="name@bridgeofhope.org" />
           </FormField>
           <FormField label="Role" required error={errors.role} hint={isSelf ? "You can't change your own role." : ROLE_DESCRIPTION[form.role]}>
@@ -411,7 +370,7 @@ function AdminForm({ admin, isSelf, onClose }: { admin: AdminUser | null; isSelf
           </FormField>
           <DialogFooter className="mt-2">
             <Button variant="outline" onClick={close}>Cancel</Button>
-            <Button type="submit" disabled={save.isPending}>{save.isPending && <Spinner />} {admin ? "Save changes" : "Send invitation"}</Button>
+            <Button type="submit" disabled={save.isPending}>{save.isPending && <Spinner />} {admin ? "Save changes" : "Add admin"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -25,7 +25,7 @@ Client code: `src/lib/api/endpoints/`. Types: `src/types/api.ts`.
 | 9 | Profile, sessions, notification preferences | **New** (change-password exists) |
 | 10 | Notifications feed | **New** |
 | 11 | Audit trail | **New**; now has a read endpoint (§16) |
-| 12 | Email sign-in and emailed codes | **Change**: sign in by email; the code goes by email, not SMS |
+| 12 | Email sign-in and emailed codes | **Built**: passwordless — email, then an emailed 6-digit code |
 | 13 | Website content | Exists (`admin/content/*`, `content.manage`) |
 | 14 | Monthly donations | Exists (`subscriptions.manage`, Super Admin only) |
 | 15 | Reconciliation | **New** |
@@ -341,22 +341,31 @@ changes and deletions, and foundation settings changes. Store actor, action, obj
 changed fields (old → new), IP and time. Also record website content created / updated / deleted. The dashboard's Audit log page
 reads it through §16.
 
-## 12. Email sign-in and emailed codes
+## 12. Email sign-in and emailed codes (built: `apps/accounts/otp.py`)
 
-Changed: the dashboard signs in with an **email address**, and the second step is a 6-digit code
-**sent by email** (replacing the Twilio SMS plan). Emails must be unique per dashboard user,
-compared case-insensitively.
+The dashboard has **no passwords**. Super Admins and Staff sign in with their email address and a
+6-digit code **sent by email**. Emails must be unique per dashboard user, compared case-insensitively.
 
-- `POST /auth/token/` (change): accept `{ "email", "password" }` instead of `username`. After a correct
-  password, don't return tokens. Email a 6-digit code (valid 10 minutes) and return
-  `{ "mfa_required": true, "mfa_token": "<signed, 10-min, single-use>", "email_hint": "a•••@bridgeofhope.org" }`.
-  `mfa_token` is a signed value (e.g. `django.core.signing`) holding the user ID and an expiry,
-  not a JWT that grants API access. Wrong email and wrong password give the same 401 message.
-- `POST /auth/2fa/verify/` (AllowAny, throttled): `{ "mfa_token", "code" }`. On success return
-  what `/auth/token/` returns today (`{access, refresh, user}`); on failure 400
-  `{ "success": false, "message": "That code is not right." }`. Lock after 5 wrong codes per token.
-- `POST /auth/2fa/resend/` (AllowAny, throttled 1 per 30s): `{ "mfa_token" }` → `{ "success": true }`,
-  emailing a fresh code.
+- `POST /auth/otp/request/` (AllowAny, throttled): `{ "email" }` → always 200
+  `{ "mfa_required": true, "mfa_token": "<signed, 10-min>", "email_hint": "a•••@bridgeofhope.org" }`.
+  An active `is_staff` / `is_superuser` user gets a code (valid 10 minutes). Unknown or
+  non-dashboard emails get the same shape with a token that never verifies, so emails can't be probed.
+  `mfa_token` is a `django.core.signing` value holding a challenge ID, not a JWT; the code itself is
+  kept in the cache as an HMAC.
+- `POST /auth/2fa/verify/` (AllowAny, throttled): `{ "mfa_token", "code" }`. On success
+  `{access, refresh, user}`; on failure 400 `{ "success": false, "message": "That code is not right…" }`.
+  A code works once; 5 wrong codes end the attempt.
+- `POST /auth/2fa/resend/` (AllowAny): `{ "mfa_token" }` → `{ "success": true }`, emailing a fresh
+  code that replaces the old one. At most once every 30 seconds.
+- Removed: `POST /auth/token/` (password login), `PUT /auth/change-password/`, and the set-password
+  invite / reset links (`auth/password-setup/*`, `admin/users/<id>/password-reset/`,
+  `admin/users/<id>/resend-invite/`). A new admin signs in as soon as they're added.
+- The code email (plain text + HTML, tagged `category=dashboard_otp`) is sent through the Resend
+  API with the official `resend` Python SDK (`apps/accounts/mailer.py`), from `DEFAULT_FROM_EMAIL`
+  using `RESEND_API_KEY`. That's on by default whenever the key is set; in development it's off and
+  the code is printed in the runserver log unless `SEND_EMAIL_VIA_RESEND=True`. If Resend can't take
+  the email, `otp/request/` and `2fa/resend/` answer 503 `{ "success": false, "message" }` and no
+  new code is stored. `DEFAULT_FROM_EMAIL` must be on a domain verified in Resend.
 - Changing a user's email (profile or admin PATCH) changes how they sign in; reject an email
   another account already uses.
 
@@ -370,7 +379,12 @@ accept JSON, or multipart when an image is attached (`cover_image`, `image`, `ba
 sent as `""` for a general photo; the dashboard also sets `category` to the same slug.
 Photos are JPG, PNG or WebP up to **10 MB**: make sure the web server's request limit
 (nginx `client_max_body_size`, default 1 MB) allows that, or uploads fail with a 413.
-Programs are edited, not created or deleted, because campaigns hang off them.
+Programs are created (`POST admin/content/programs/` with `name`, `slug`, `description`, optional
+`tagline`, `icon`, `cover_image`, `display_order`, `is_active`), edited, and deleted
+(`DELETE admin/content/programs/<id>/`, after typing the program's name to confirm). Deleting removes
+its stats; its campaign (`Campaign.program`) and gallery photos (`GalleryImage.program`) are kept and
+unlinked (`SET_NULL`), so donations are untouched. A new program has no donation campaign: the public
+donate page and campaigns are separate (`admin/campaigns/`).
 
 ## 14. Monthly donations (`subscriptions.manage`)
 

@@ -15,7 +15,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { leaveUnsaved, useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { foundationApi } from "@/lib/api/endpoints/admin";
-import { changePassword, notificationPrefsApi, sessionsApi, updateProfile } from "@/lib/api/endpoints/auth";
+import { notificationPrefsApi, sessionsApi, updateProfile } from "@/lib/api/endpoints/auth";
 import { useSession } from "@/lib/auth/session";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import { fieldErrors, useAction } from "@/lib/hooks";
@@ -46,10 +46,7 @@ export default function SettingsPage() {
       </Tabs>
       <div className="max-w-3xl space-y-6">
         {tab === "profile" && (
-          <>
-            <ProfileForm />
-            <PasswordForm />
-          </>
+          <ProfileForm />
         )}
         {tab === "foundation" && <FoundationTab />}
         {tab === "security" && <SecurityTab />}
@@ -91,7 +88,7 @@ function ProfileForm() {
           <FormField label="Last name" error={errors.last_name}>
             <Input value={form.last_name} autoComplete="family-name" onChange={(e) => setForm((f) => ({ ...f, last_name: e.target.value }))} />
           </FormField>
-          <FormField label="Email" required error={errors.email} hint="You sign in with this address, and sign-in codes, password resets and notifications go here." className="sm:col-span-2">
+          <FormField label="Email" required error={errors.email} hint="You sign in with this address; sign-in codes and notifications go here." className="sm:col-span-2">
             <Input type="email" value={form.email} autoComplete="email" onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
           </FormField>
           <FormField label="Username" hint="It can't be changed.">
@@ -103,64 +100,6 @@ function ProfileForm() {
         </div>
         <CardFooter className="justify-end gap-2">
           <Button type="submit" disabled={save.isPending || !dirty}>{save.isPending && <Spinner />} Save profile</Button>
-        </CardFooter>
-      </form>
-    </Card>
-  );
-}
-
-function PasswordForm() {
-  const { user, signIn } = useSession();
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const save = useAction(({ current, next }: { current: string; next: string }) => changePassword(current, next), { success: "Password changed." });
-  // The fields are uncontrolled, so typing in any of them marks the form as edited.
-  const [dirty, setDirty] = useState(false);
-  useUnsavedChanges(dirty);
-
-  function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const data = new FormData(form);
-    const current = String(data.get("current"));
-    const next = String(data.get("next"));
-    const found: Record<string, string> = {};
-    if (!current) found.old_password = "Enter your current password.";
-    if (next.length < 12) found.new_password = "Use at least 12 characters.";
-    else if (/^\d+$/.test(next)) found.new_password = "Use letters as well as numbers.";
-    else if (user && next.toLowerCase().includes(user.username.toLowerCase())) found.new_password = "Don't include your username.";
-    if (next !== data.get("confirm")) found.confirm = "The two new passwords don't match.";
-    setErrors(found);
-    if (Object.keys(found).length) return;
-    save.mutate(
-      { current, next },
-      {
-        onSuccess: () => {
-          form.reset();
-          setDirty(false);
-          if (user) signIn({ ...user, password_changed_at: new Date().toISOString() });
-        },
-        onError: (err) => setErrors(fieldErrors(err)),
-      },
-    );
-  }
-
-  return (
-    <Card>
-      <CardHeader><CardTitle>Change password</CardTitle></CardHeader>
-      <form onSubmit={onSubmit} onInput={() => setDirty(true)} noValidate>
-        <div className="grid gap-4 px-5 pb-6 pt-1 sm:grid-cols-2 sm:px-6">
-          <FormField label="Current password" required error={errors.old_password} className="sm:col-span-2">
-            <Input name="current" type="password" autoComplete="current-password" />
-          </FormField>
-          <FormField label="New password" required error={errors.new_password} hint="At least 12 characters, not all numbers. A short phrase is easy to remember.">
-            <Input name="next" type="password" autoComplete="new-password" />
-          </FormField>
-          <FormField label="Repeat new password" required error={errors.confirm}>
-            <Input name="confirm" type="password" autoComplete="new-password" />
-          </FormField>
-        </div>
-        <CardFooter className="justify-end gap-2">
-          <Button type="submit" disabled={save.isPending}>{save.isPending && <Spinner />} Change password</Button>
         </CardFooter>
       </form>
     </Card>
@@ -241,11 +180,11 @@ function SecurityTab() {
   return (
     <>
       <Card>
-      <CardHeader><CardTitle>Password</CardTitle></CardHeader>
+        <CardHeader><CardTitle>How you sign in</CardTitle></CardHeader>
         <div className="space-y-2 px-5 pb-6 pt-1 text-sm text-navy sm:px-6">
-          <p>{user?.password_changed_at ? `Last changed ${timeAgo(user.password_changed_at)}.` : "You haven't changed your password since your account was created."}</p>
+          <p>There&apos;s no password. Each sign-in sends a 6-digit code to {user?.email ?? "your email"}.</p>
           <p className="text-[13px] text-muted-foreground">
-            Passwords need at least 12 characters and can&apos;t be all numbers, a common password, or too close to your name or email. A sign-in lasts up to 7 days on each device. Change your password from the Profile tab.
+            A code works once and expires after 10 minutes. A sign-in lasts up to 7 days on each device. To sign in with a different address, change your email on the Profile tab.
           </p>
         </div>
       </Card>

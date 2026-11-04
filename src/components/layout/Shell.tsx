@@ -68,6 +68,7 @@ export function Shell({ children }: { children: ReactNode }) {
     queryFn: () => enquiriesApi.list(NEW_ENQUIRIES),
     enabled: status === "authenticated" && can("enquiries.manage"),
   });
+  // Same key as the volunteers page's "New" tab, so the badge updates with it.
   const newVolunteers = useQuery({
     queryKey: ["volunteers", NEW_VOLUNTEERS],
     queryFn: () => volunteersApi.list(NEW_VOLUNTEERS),
@@ -115,7 +116,7 @@ export function Shell({ children }: { children: ReactNode }) {
             if (!groupItems.length) return null;
             return (
               <SidebarGroup key={group}>
-                <SidebarGroupLabel className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-white/40">{group}</SidebarGroupLabel>
+                <SidebarGroupLabel className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/45">{group}</SidebarGroupLabel>
                 <SidebarGroupContent>
                   <SidebarMenu>
                     {groupItems.map((item) => (
@@ -262,10 +263,9 @@ function NavLink({ item, active, count }: { item: NavItem; active: boolean; coun
         asChild
         isActive={active}
         tooltip={item.label}
-        className="relative h-10 text-[14px] data-active:font-medium data-active:[&_svg]:text-orange"
+        className="h-10 gap-3 rounded-lg px-3 text-[14px] text-white/80 hover:text-white data-active:bg-white/10 data-active:font-medium data-active:text-white data-active:[&_svg]:text-orange"
       >
         <Link href={item.href} onClick={() => isMobile && setOpenMobile(false)} aria-current={active ? "page" : undefined}>
-          {active && <span className="absolute inset-y-2 left-0 w-[3px] rounded-r bg-orange group-data-[collapsible=icon]:hidden" aria-hidden />}
           <item.icon className="size-[18px]!" aria-hidden />
           <span>{item.label}</span>
         </Link>

@@ -7,6 +7,7 @@ import { DataTable, Pagination } from "@/components/shared/data-table";
 import { DetailList } from "@/components/shared/detail";
 import { FilterBar, SearchInput } from "@/components/shared/filters";
 import { FormField } from "@/components/shared/form-field";
+import { InboxRowActions } from "@/components/shared/inbox-row-actions";
 import { ConfirmDialog, DetailSheet } from "@/components/shared/overlays";
 import { ErrorState, LoadingState, PageHeader } from "@/components/shared/page";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -82,7 +83,22 @@ export default function EnquiriesPage() {
             { header: "Subject", cell: (e) => <span className={cn("line-clamp-1 max-w-80", e.status === "new" && "font-medium")}>{e.subject}</span> },
             { header: "Date", primary: true, cell: (e) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(e.created_at)}</span> },
             { header: "Status", cell: (e) => <StatusBadge status={e.status} /> },
-            { header: "", hideOnMobile: true, cell: () => <span className="text-[13px] font-medium text-orange">Open</span> },
+            {
+              header: "Actions",
+              hideOnMobile: true,
+              align: "right",
+              cell: (e) => (
+                <InboxRowActions
+                  item={e}
+                  kind="enquiry"
+                  replySubject={`Re: ${e.subject}`}
+                  onView={() => setOpenId(e.id)}
+                  update={enquiriesApi.update}
+                  remove={enquiriesApi.remove}
+                  invalidate={[["enquiries"], ["enquiry", e.id]]}
+                />
+              ),
+            },
           ]}
         />
         <Pagination page={page} count={list.data?.count ?? 0} onChange={setPage} />

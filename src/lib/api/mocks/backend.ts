@@ -74,10 +74,10 @@ interface MockUser extends AdminUser {
   sessions: SessionInfo[];
 }
 
-function user(id: number, username: string, first: string, last: string, role: AdminUser["role"], joinedDays: number, active = true): MockUser {
+function user(id: number, username: string, first: string, last: string, role: AdminUser["role"], joinedDays: number, active = true, email?: string): MockUser {
   return {
     id, username, first_name: first, last_name: last, role, is_active: active,
-    email: `${first.toLowerCase()}@bridgeofhope.example`,
+    email: email ?? `${first.toLowerCase()}@bridgeofhope.example`,
     last_login: active ? hoursAgo(id * 7) : daysAgo(60), date_joined: daysAgo(joinedDays),
     password_changed_at: daysAgo(joinedDays / 3),
     prefs: { payment_failed: true, refund_updates: true, new_enquiry: true, admin_changes: role === "superadmin" },
@@ -91,7 +91,7 @@ function user(id: number, username: string, first: string, last: string, role: A
 
 // Usernames match scripts/seed_dev_users.py where they exist there.
 const users: MockUser[] = [
-  user(1, "dev_superadmin", "Akshaya", "Rathinam", "superadmin", 420),
+  user(1, "dev_superadmin", "Akshaya", "Rathinam", "superadmin", 420, true, "rathinamakshaya4@gmail.com"),
   user(2, "dev_staff", "Priya", "Subramanian", "admin", 300),
   user(3, "ramesh.i", "Ramesh", "Iyer", "admin", 240),
   user(4, "fatima.s", "Fatima", "Sheikh", "admin", 180),
@@ -212,7 +212,9 @@ seedRefund(paidPayments[2], paidPayments[2].amount, "pending", 3, "Charged by mi
 
 const enquiryRows: [string, string, string, string, Enquiry["status"]][] = [
   ["Meera Iyer", "", "Receipt not received", "I donated ₹2,000 last week but haven't received my 80G receipt yet. Could you resend it?", "new"],
-  ["Rohan Gupta", "", "Volunteering on weekends", "I'm a teacher and could help with tutoring at the Education program on Saturdays.", "new"],
+    ["Pooja Sundaram", "", "Volunteer Application – Education", "I would love to teach mathematics and English to elementary school children on weekends.\n\nArea of interest: Education\n\nAvailability: Weekends", "new"],
+  ["Karthik Raja", "", "Volunteer Application – Medical Support", "I am a registered nurse and want to assist in community health camps.\n\nArea of interest: Medical Support\n\nAvailability: Weekday mornings", "in_progress"],
+  ["Rohan Gupta", "", "Volunteer Application – Elderly Care", "I am a social worker and can assist with recreational activities for elders.\n\nArea of interest: Elderly Care\n\nAvailability: Weekday evenings", "new"],
   ["Harini Krishnan", "Acme Ltd", "CSR partnership", "Our company would like to support the Elderly Care program this financial year. Who should we talk to?", "new"],
   ["Sneha Pillai", "", "Change my monthly donation", "Please move my monthly donation from Education to Medical Support from next month.", "in_progress"],
   ["Joseph Thomas", "The Hindu", "Story on medical camps", "We're writing about rural medical camps and would like to visit one of yours.", "in_progress"],
@@ -420,6 +422,40 @@ function kpi(values: (inMonth: (iso: string | null) => boolean) => number) {
   };
 }
 
+const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+
+// Mirrors dashboard_alerts / dashboard_activity in the backend's admin_api/views.py.
+function dashboardAlerts(me: MockUser, failed: Payment[]): NonNullable<DashboardStats["alerts"]> {
+  const alerts: NonNullable<DashboardStats["alerts"]> = [];
+  const weekAgo = now - 7 * 24 * HOUR;
+  const failedWeek = failed.filter((p) => new Date(p.created_at).getTime() >= weekAgo).length;
+  if (can(me.role, "donations.view") && failedWeek) {
+    alerts.push({ kind: "payment_failed", tone: "danger", href: "/donations", title: `${failedWeek} payment${failedWeek === 1 ? "" : "s"} failed this week`, body: "Donors may need help finishing their gift. Check the failure reasons under Donations." });
+  }
+  const halted = [...subscriptions.values()].filter((s) => s.status === "halted").length;
+  if (can(me.role, "subscriptions.manage") && halted) {
+    alerts.push({ kind: "subscription_halted", tone: "danger", href: "/subscriptions", title: `${halted} monthly donation${halted === 1 ? "" : "s"} stopped`, body: "Razorpay halted these after repeated failed charges. Ask the donor to update their payment method." });
+  }
+  const waiting = enquiries.filter((e) => e.status === "new" && !/volunteer/i.test(e.subject));
+  const oldest = waiting.map((e) => e.created_at).sort()[0];
+  if (can(me.role, "enquiries.manage") && oldest && new Date(oldest).getTime() < now - 2 * 24 * HOUR) {
+    alerts.push({ kind: "enquiries_waiting", tone: "pending", href: "/enquiries", title: `${waiting.length} contact enquir${waiting.length === 1 ? "y" : "ies"} waiting for a reply`, body: `The oldest arrived ${new Date(oldest).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}.` });
+  }
+  return alerts;
+}
+
+function dashboardActivity(me: MockUser, captured: Payment[], failed: Payment[]): NonNullable<DashboardStats["activity"]> {
+  const items: NonNullable<DashboardStats["activity"]> = [];
+  if (can(me.role, "donations.view")) {
+    for (const p of captured.slice(0, 8)) items.push({ kind: "donation", at: p.paid_at!, href: `/donations?open=${p.id}`, title: `${visibleName(p)} donated ${rupees(p.amount)}`, body: p.cause.name });
+    for (const p of failed.slice(0, 8)) items.push({ kind: "payment_failed", at: p.created_at, href: `/donations?open=${p.id}`, title: `Payment of ${rupees(p.amount)} failed`, body: p.failure_reason || "No reason given by Razorpay." });
+  }
+  if (can(me.role, "enquiries.manage")) {
+    for (const e of enquiries.filter((e) => !/volunteer/i.test(e.subject)).slice(0, 8)) items.push({ kind: "enquiry", at: e.created_at, href: `/enquiries?open=${e.id}`, title: `New enquiry from ${e.full_name}`, body: e.subject });
+  }
+  return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
+}
+
 function dashboard(me: MockUser): DashboardStats {
   const captured = payments.filter(isCaptured);
   const failed = payments.filter((p) => p.outcome === "failed");
@@ -452,6 +488,17 @@ function dashboard(me: MockUser): DashboardStats {
       refunded_amount: refundedAll,
       pending_refund_amount: pendingRefundAmt,
     },
+    overview: (() => {
+      const children = impactStats.filter((s) => s.is_active && /child/i.test(s.label)).sort((a, b) => a.display_order - b.display_order)[0];
+      const yearAgo = now - 365 * 24 * HOUR;
+      return {
+        total_children: children ? { value: children.value, label: children.label } : null,
+        staff_members: users.filter((u) => u.is_active && u.role === "admin").length,
+        active_donors: new Set(captured.filter((p) => p.paid_at && new Date(p.paid_at).getTime() >= yearAgo).map((p) => p.donor.id)).size,
+      };
+    })(),
+    alerts: dashboardAlerts(me, failed),
+    activity: dashboardActivity(me, captured, failed),
     // Staff see totals only: no donor names leave the server for them.
     recent_donations: can(me.role, "donations.view") ? payments.slice(0, 5).map(donationItem) : [],
     recent_enquiries: can(me.role, "enquiries.manage") ? enquiries.slice(0, 3) : [],
@@ -469,7 +516,7 @@ function notifications(me: MockUser): NotificationItem[] {
   }
   if (can(me.role, "transactions.view")) {
     for (const p of payments.filter((p) => p.outcome === "failed" && p.created_at > daysAgo(21))) {
-      items.push({ id: `fail-${p.txn}`, kind: "payment_failed", title: "Payment failed", body: `${p.txn} · ₹${p.amount.toLocaleString("en-IN")} · ${p.failure_reason}`, href: `/transactions?open=${p.txn}`, created_at: p.created_at, read: false });
+      items.push({ id: `fail-${p.txn}`, kind: "payment_failed", title: "Payment failed", body: `${p.txn} · ₹${p.amount.toLocaleString("en-IN")} · ${p.failure_reason}`, href: "/donations", created_at: p.created_at, read: false });
     }
   }
   for (const e of events) {
@@ -733,37 +780,13 @@ export function setMockRole(role: Role | null) {
 }
 const userFromToken = (token: string | null) =>
   users.find((u) => token === `mock-access-${u.id}` && u.is_active) ??
-  (token && hybridRole ? users.find((u) => u.role === hybridRole && u.is_active && u.password_changed_at) : undefined);
-
-// Set-password links stand in for the backend's emails. Each user has at most one live link;
-// issuing a new one replaces the old. A user with no password_changed_at hasn't accepted their invite.
-interface SetupLink { userId: number; token: string; expires: number }
-const setupLinks: SetupLink[] = [];
-const INVITE_HOURS = 72;
-const RESET_HOURS = 1;
-
-function issueSetupLink(u: MockUser, hours: number) {
-  const link = { userId: u.id, token: crypto.randomUUID().replace(/-/g, ""), expires: Date.now() + hours * HOUR };
-  setupLinks.splice(0, setupLinks.length, ...setupLinks.filter((l) => l.userId !== u.id), link);
-  const url = `/set-password?uid=${btoa(String(u.id))}&token=${link.token}`;
-  console.info(`[mock email] to ${u.email}: ${url}`);
-  return url;
-}
-
-function findSetupLink(values: Values) {
-  let id = NaN;
-  try { id = Number(atob(String(values.uid ?? ""))); } catch {}
-  const link = setupLinks.find((l) => l.userId === id && l.token === values.token && l.expires > Date.now());
-  const target = link && users.find((u) => u.id === link.userId && u.is_active);
-  return link && target ? { link, target } : null;
-}
+  (token && hybridRole ? users.find((u) => u.role === hybridRole && u.is_active) : undefined);
 
 // ---------------------------------------------------------------------------
 // Router
 // ---------------------------------------------------------------------------
 
-const PUBLIC = ["auth/token/", "auth/token/refresh/", "auth/password-setup/check/", "auth/password-setup/"];
-const LINK_INVALID = "This link has expired or has already been used.";
+const PUBLIC = ["auth/otp/request/", "auth/token/refresh/"];
 
 /** Server-side capability per route prefix, checked before any handler runs. */
 const GUARDS: [RegExp, Capability][] = [
@@ -790,11 +813,12 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
   let m: RegExpMatchArray | null;
 
   // --- Auth ----------------------------------------------------------------
-  if (p === "auth/token/" && method === "POST") {
-    const { email, password } = readBody(body) as { email?: string; password?: string };
+  // Sample sign-in: no password. Tokens come back straight away and mocks/two-factor.ts holds them
+  // until the sample code is entered, standing in for the emailed code.
+  if (p === "auth/otp/request/" && method === "POST") {
+    const { email } = readBody(body) as { email?: string };
     const found = users.find((u) => u.email.toLowerCase() === email?.trim().toLowerCase() && u.is_active);
-    // An invited admin has no usable password until they open their link.
-    if (!found || !password || !found.password_changed_at) return fail(401, "No active account found with the given credentials");
+    if (!found) return fail(400, "No active dashboard account uses this email.");
     found.last_login = stamp();
     return json({ access: `mock-access-${found.id}`, refresh: `mock-refresh-${found.id}`, user: toProfile(found) });
   }
@@ -802,25 +826,6 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
     const refresh = String(readBody(body).refresh ?? "");
     const found = users.find((u) => refresh === `mock-refresh-${u.id}` && u.is_active);
     return found ? json({ access: `mock-access-${found.id}` }) : fail(401, "Token is invalid or expired");
-  }
-  if (p === "auth/password-setup/check/" && method === "POST") {
-    const found = findSetupLink(readBody(body));
-    if (!found) return fail(400, LINK_INVALID);
-    const { target } = found;
-    return json({ purpose: target.password_changed_at ? "reset" : "invite", email: target.email, first_name: target.first_name });
-  }
-  if (p === "auth/password-setup/" && method === "POST") {
-    const values = readBody(body);
-    const found = findSetupLink(values);
-    if (!found) return fail(400, LINK_INVALID);
-    const password = String(values.new_password ?? "");
-    if (password.length < 12) return fail(400, "Check the form.", { new_password: ["This password is too short. It must contain at least 12 characters."] });
-    if (/^\d+$/.test(password)) return fail(400, "Check the form.", { new_password: ["This password is entirely numeric."] });
-    const invite = !found.target.password_changed_at;
-    found.target.password_changed_at = stamp();
-    found.target.sessions = [];
-    setupLinks.splice(setupLinks.indexOf(found.link), 1);
-    return ok(invite ? "Your password is set. You can sign in now." : "Your password has been changed. Sign in with the new one.");
   }
 
   const me = userFromToken(token);
@@ -838,16 +843,6 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
     return json(toProfile(me));
   }
   if (p === "auth/logout/") return ok("Signed out.");
-  if (p === "auth/change-password/") {
-    const { old_password, new_password } = readBody(body) as { old_password?: string; new_password?: string };
-    if (!old_password) return fail(400, "Check the form.", { old_password: ["Enter your current password."] });
-    // Mirrors AUTH_PASSWORD_VALIDATORS in the backend's settings/base.py.
-    if (!new_password || new_password.length < 12) return fail(400, "Check the form.", { new_password: ["This password is too short. It must contain at least 12 characters."] });
-    if (/^\d+$/.test(new_password)) return fail(400, "Check the form.", { new_password: ["This password is entirely numeric."] });
-    if (new_password === old_password) return fail(400, "Check the form.", { new_password: ["Choose a password you haven't used here before."] });
-    me.password_changed_at = stamp();
-    return ok("Password changed.");
-  }
   if (p === "auth/sessions/") return json(me.sessions);
   if (p === "auth/sessions/revoke-others/") {
     const count = me.sessions.filter((s) => !s.current).length;
@@ -960,14 +955,20 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
     setTimeout(() => {
       refund.status = "processed";
       refund.processed_at = stamp();
-      events.push({ id: `refund-${refund.id}`, kind: "refund", title: "Refund processed", body: `₹${amount.toLocaleString("en-IN")} refunded on ${found.txn}`, href: `/transactions?open=${found.txn}`, created_at: stamp(), read: false });
+      events.push({ id: `refund-${refund.id}`, kind: "refund", title: "Refund processed", body: `₹${amount.toLocaleString("en-IN")} refunded on ${found.txn}`, href: "/donations", created_at: stamp(), read: false });
     }, 8000);
     return ok("Refund requested. The payment shows as refunded once Razorpay confirms it.", { refund });
   }
 
   // --- Enquiries ---------------------------------------------------------------
   if (p === "admin/inquiries/") {
-    return json(paginate(enquiries.filter((e) => eq(query.status, e.status) && matches(query.search, e.full_name, e.email, e.subject, e.organization)), query));
+    return json(paginate(enquiries.filter((e) => {
+      const isVol = e.subject.toLowerCase().includes("volunteer") || (e as any).inquiry_type === "volunteer";
+      if (query.inquiry_type === "volunteer" && !isVol) return false;
+      if (query.inquiry_type && query.inquiry_type !== "volunteer" && isVol) return false;
+      if (query.exclude_inquiry_type === "volunteer" && isVol) return false;
+      return eq(query.status, e.status) && matches(query.search, e.full_name, e.email, e.subject, e.organization);
+    }), query));
   }
   if ((m = p.match(/^admin\/inquiries\/(\d+)\/$/))) {
     const index = enquiries.findIndex((e) => e.id === Number(m![1]));
@@ -994,31 +995,19 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
       if (users.some((u) => u.email === values.email)) errors.email = ["Someone already uses this email."];
       if (Object.keys(errors).length) return fail(400, "Check the form.", errors);
       const created = user(Math.max(...users.map((u) => u.id)) + 1, values.username!, values.first_name!, values.last_name ?? "", values.role!, 0);
-      Object.assign(created, { email: values.email, last_login: null, password_changed_at: null, sessions: [] });
+      Object.assign(created, { email: values.email, last_login: null, sessions: [] });
       users.push(created);
       audit(me, "invited", "user", fullName(created), null, { role: created.role, email: created.email });
       events.push({ id: `admin-${created.id}`, kind: "admin", title: "Admin added", body: `${fullName(created)} was added as ${created.role}.`, href: "/admins", created_at: stamp(), read: false });
-      const preview_url = issueSetupLink(created, INVITE_HOURS);
-      return json({ ...toAdmin(created), message: `Invitation sent to ${created.email}.`, preview_url }, 201);
+      return json({ ...toAdmin(created), message: `${fullName(created)} can now sign in with ${created.email} and an emailed code.` }, 201);
     }
     const list = users.filter((u) => eq(query.role, u.role) && eq(query.is_active, u.is_active) && matches(query.search, u.username, u.email, u.first_name, u.last_name));
     return json(paginate(list.map(toAdmin), query));
   }
-  if ((m = p.match(/^admin\/users\/(\d+)\/(activate\/|deactivate\/|password-reset\/|resend-invite\/)?$/))) {
+  if ((m = p.match(/^admin\/users\/(\d+)\/(activate\/|deactivate\/)?$/))) {
     const target = users.find((u) => u.id === Number(m![1]));
     if (!target) return fail(404, "Not found.");
     const action = m[2];
-    if (action === "password-reset/") {
-      if (!target.is_active) return fail(400, "Activate this account before sending a reset link.");
-      const preview_url = issueSetupLink(target, RESET_HOURS);
-      return ok(`A password reset link was sent to ${target.email}. It expires in 1 hour.`, { preview_url });
-    }
-    if (action === "resend-invite/") {
-      if (!target.is_active) return fail(400, "Activate this account before resending the invitation.");
-      if (target.password_changed_at) return fail(400, "They've already set a password. Send a password reset instead.");
-      const preview_url = issueSetupLink(target, INVITE_HOURS);
-      return ok(`A new invitation was sent to ${target.email}. The previous link no longer works.`, { preview_url });
-    }
     if (action) {
       if (target.id === me.id) return fail(400, "You can't deactivate your own account.");
       target.is_active = action === "activate/";

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Mail, Trash2, Users } from "lucide-react";
 import { DataTable, Pagination } from "@/components/shared/data-table";
 import { DetailSection } from "@/components/shared/detail";
+import { InboxRowActions } from "@/components/shared/inbox-row-actions";
 import { DetailSheet } from "@/components/shared/overlays";
 import { ErrorState, PageHeader } from "@/components/shared/page";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -126,6 +127,22 @@ export default function VolunteersPage() {
               },
               { header: "Applied", cell: (r) => <span className="text-muted-foreground">{timeAgo(r.created_at)}</span> },
               { header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
+              {
+                header: "Actions",
+                hideOnMobile: true,
+                align: "right",
+                cell: (r) => (
+                  <InboxRowActions
+                    item={r}
+                    kind="application"
+                    replySubject="Re: Your volunteer application – Bridge of Hope"
+                    onView={() => setOpenId(String(r.id))}
+                    update={volunteersApi.update}
+                    remove={volunteersApi.remove}
+                    invalidate={[["volunteers"]]}
+                  />
+                ),
+              },
             ]}
           />
         )}

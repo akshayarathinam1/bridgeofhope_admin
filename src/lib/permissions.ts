@@ -1,4 +1,4 @@
-﻿import type { Role } from "@/types/api";
+import type { Role } from "@/types/api";
 
 /**
  * What each role may do. The navigation, every page and the sample backend read this
@@ -6,7 +6,8 @@
  * (docs/backend-contract.md §1). Keep the two in step.
  *
  * Staff ("admin") run the website: content, contact messages, and volunteer intake.
- * Super Admins run the money and governance side — they do NOT manage website content.
+ * Super Admins run the money and governance side, and also see contact messages and volunteer
+ * applications — they do NOT manage website content.
  */
 export type Capability =
   | "overview.totals"
@@ -25,11 +26,11 @@ export type Capability =
   | "settings.foundation"
   | "logs.view";
 
-/** Capabilities only Staff (admin) holds — website CMS, contact messages, volunteers. */
-const STAFF_ONLY: Capability[] = ["content.manage", "enquiries.manage", "volunteers.manage"];
+/** Capabilities only Staff (admin) holds — website CMS. */
+const STAFF_ONLY: Capability[] = ["content.manage"];
 
-/** Capabilities shared by both roles — dashboard KPIs. */
-const SHARED: Capability[] = ["overview.totals"];
+/** Capabilities shared by both roles — dashboard KPIs, contact messages and volunteer applications. */
+const SHARED: Capability[] = ["overview.totals", "enquiries.manage", "volunteers.manage"];
 
 const MATRIX: Record<Role, Capability[]> = {
   superadmin: [
@@ -47,7 +48,7 @@ const MATRIX: Record<Role, Capability[]> = {
     "admins.manage",
     "settings.foundation",
     "logs.view",
-    // content.manage / enquiries.manage / volunteers.manage intentionally NOT here
+    // content.manage / volunteers.manage intentionally NOT here
     // — website content and volunteer intake are Staff responsibilities
   ],
   admin: [...SHARED, ...STAFF_ONLY],
@@ -63,7 +64,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 };
 
 export const ROLE_DESCRIPTION: Record<Role, string> = {
-  superadmin: "Manages donations, transactions, monthly donors, campaigns, reports, users and foundation settings.",
+  superadmin: "Manages donations, transactions, monthly donors, campaigns, reports, contact messages, users and foundation settings.",
   admin: "Edits website content (programs, gallery, text), manages contact messages and volunteer applications.",
 };
 

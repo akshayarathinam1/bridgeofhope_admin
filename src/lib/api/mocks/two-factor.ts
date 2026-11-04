@@ -4,10 +4,10 @@ import type { LoginResponse } from "@/types/api";
 /** Dev-only code accepted by the simulated email check. */
 export const MOCK_CODE = "000000";
 
-// Tokens from the password step, held back until the code is entered.
+// Tokens from the sample email step, held back until the sample code is entered.
 const pending = new Map<string, LoginResponse>();
 
-/** "akshaya@bridgeofhope.example" → "a•••@bridgeofhope.example", like the backend's email_hint. */
+/** "priya@bridgeofhope.example" → "p•••@bridgeofhope.example", like the backend's email_hint. */
 const maskEmail = (email: string) => {
   const [name, domain] = email.split("@");
   return domain ? `${name.slice(0, 1)}•••@${domain}` : "your email";

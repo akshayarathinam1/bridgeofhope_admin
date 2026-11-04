@@ -18,7 +18,7 @@ import { leaveUnsaved } from "@/hooks/use-unsaved-changes";
 import { contentApi } from "@/lib/api/endpoints/admin";
 import { timeAgo } from "@/lib/format";
 import { fieldErrors, useAction } from "@/lib/hooks";
-import type { AboutSection, AboutSectionType, HeroSection, ImpactStat, TeamMember } from "@/types/api";
+import type { AboutSection, AboutSectionType, HeroSection, TeamMember } from "@/types/api";
 
 type Tab = "home" | "about";
 
@@ -37,7 +37,6 @@ export default function SiteTextPage() {
         {tab === "home" ? (
           <>
             <HeroCard />
-            <ImpactStatsCard />
           </>
         ) : (
           <>
@@ -130,101 +129,11 @@ function HeroForm({ hero }: { hero: HeroSection | null }) {
   );
 }
 
-function ImpactStatsCard() {
-  const stats = useQuery({ queryKey: ["content", "impact-stats"], queryFn: contentApi.impactStats.list });
-  const [editing, setEditing] = useState<ImpactStat | "new" | null>(null);
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Impact numbers</CardTitle>
-        <CardDescription>The row of figures under the banner, like &ldquo;400+ children in school&rdquo;.</CardDescription>
-        <CardAction><Button size="sm" variant="outline" onClick={() => setEditing("new")}><Plus /> Add</Button></CardAction>
-      </CardHeader>
-      <CardContent>
-        {stats.error ? (
-          <ErrorState error={stats.error} onRetry={() => stats.refetch()} />
-        ) : !stats.data ? (
-          <LoadingState />
-        ) : stats.data.length === 0 ? (
-          <EmptyState title="No impact numbers yet" />
-        ) : (
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {stats.data.map((s) => (
-              <li key={s.id}>
-                <button type="button" onClick={() => setEditing(s)} className="flex w-full items-center gap-3 rounded-control bg-page/70 p-3.5 text-left transition-colors hover:bg-page" aria-label={`Edit ${s.label}`}>
-                  <span className="text-2xl" aria-hidden>{s.icon}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-lg font-semibold text-navy">{s.value}</span>
-                    <span className="block truncate text-[13px] text-muted-foreground">{s.label}</span>
-                  </span>
-                  {!s.is_active && <VisibilityBadge active={false} />}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardContent>
-      {editing && <ImpactStatDialog key={editing === "new" ? "new" : editing.id} stat={editing === "new" ? null : editing} nextOrder={stats.data?.length ?? 0} onClose={() => setEditing(null)} />}
-    </Card>
-  );
-}
-
-function ImpactStatDialog({ stat, nextOrder, onClose }: { stat: ImpactStat | null; nextOrder: number; onClose: () => void }) {
-  const draft = useDraft({ value: stat?.value ?? "", label: stat?.label ?? "", icon: stat?.icon ?? "", is_active: stat?.is_active ?? true });
-  const { values, set } = draft;
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const key = [["content", "impact-stats"]];
-  const save = useAction(() => (stat ? contentApi.impactStats.update(stat.id, draft.changes) : contentApi.impactStats.create({ ...values, display_order: nextOrder })), { invalidate: key, success: "Impact number saved." });
-  // Guarded rather than `stat!.id`, which the React Compiler would read during render for a new stat.
-  const remove = useAction(async () => {
-    if (stat) await contentApi.impactStats.remove(stat.id);
-  }, { invalidate: key, success: "Impact number removed." });
-
-  function submit() {
-    const next = requireFields(values, { value: "the number", label: "what it counts" });
-    setErrors(next);
-    if (Object.keys(next).length) return;
-    if (!draft.dirty) return onClose();
-    save.mutate(undefined, { onSuccess: onClose, onError: (err) => setErrors(fieldErrors(err)) });
-  }
-
-  return (
-    <ContentDialog
-      title={stat ? "Edit impact number" : "Add an impact number"}
-      description="Keep numbers honest and up to date; donors read them as facts."
-      dirty={draft.dirty}
-      saving={save.isPending}
-      onSubmit={submit}
-      onClose={onClose}
-      extraActions={stat && <Button type="button" variant="ghost" className="text-danger hover:text-danger" onClick={() => setConfirmDelete(true)}><Trash2 /> Remove</Button>}
-    >
-      <div className="grid gap-4 sm:grid-cols-[1fr_6rem]">
-        <FormField label="Number" required hint="e.g. 400+ or ₹12L" error={errors.value}>
-          <Input value={values.value} onChange={(e) => set("value", e.target.value)} maxLength={50} />
-        </FormField>
-        <FormField label="Icon" hint="An emoji" error={errors.icon}>
-          <Input value={values.icon} onChange={(e) => set("icon", e.target.value)} maxLength={4} />
-        </FormField>
-      </div>
-      <FormField label="What it counts" required hint="e.g. Children in school" error={errors.label}>
-        <Input value={values.label} onChange={(e) => set("label", e.target.value)} maxLength={100} />
-      </FormField>
-      <SwitchField label="Show on the website" checked={values.is_active} onChange={(v) => set("is_active", v)} />
-      <ConfirmDialog open={confirmDelete} title={`Remove "${stat?.label}"?`} confirmLabel="Remove" loading={remove.isPending} onClose={() => setConfirmDelete(false)} onConfirm={() => remove.mutate(undefined, { onSuccess: onClose })} message="It comes off the home page. To take it down for now, hide it instead." />
-    </ContentDialog>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// About page
-// ---------------------------------------------------------------------------
-
 const ABOUT_SECTIONS: { type: AboutSectionType; heading: string; description: string }[] = [
-  { type: "story", heading: "Our Story", description: "How the foundation began." },
-  { type: "mission", heading: "Our Mission", description: "What the foundation does, in a sentence or two." },
-  { type: "vision", heading: "Our Vision", description: "The future the foundation is working towards." },
-  { type: "values", heading: "Our Values", description: "What guides the work." },
+  { type: "story", heading: "Our Story", description: "The About page's opening heading and text. Leave a blank line between paragraphs. The photo replaces the large photo beside it." },
+  { type: "mission", heading: "Our Mission", description: "The Mission card on the About page; its text also shows in the home page's About section." },
+  { type: "vision", heading: "Our Vision", description: "The Vision card on the About page; its text also shows in the home page's About section. The photo goes in the card." },
+  { type: "values", heading: "Our Values", description: "The About page's value cards. Write one value per line, like “Compassion: We listen and respond with empathy.”" },
 ];
 
 function AboutCards() {
@@ -279,7 +188,7 @@ function TeamCard() {
     <Card>
       <CardHeader>
         <CardTitle>Team</CardTitle>
-        <CardDescription>The people shown in the About page&apos;s team section.</CardDescription>
+        <CardDescription>The About page&apos;s team section. It only shows once someone is added and visible.</CardDescription>
         <CardAction><Button size="sm" variant="outline" onClick={() => setEditing("new")}><Plus /> Add person</Button></CardAction>
       </CardHeader>
       <CardContent>

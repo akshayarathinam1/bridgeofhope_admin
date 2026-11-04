@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CalendarDays, Download, FileDown, HandHeart, HeartHandshake, Repeat, RotateCcw, Send, ShieldCheck, UsersRound, X } from "lucide-react";
 import { useCallback, useState } from "react";
@@ -281,7 +280,7 @@ function DonationDetail({ id }: { id: string }) {
         />
       </DetailSection>
 
-      <DetailSection title="Transaction" action={<Link href={`/transactions?open=${d.transaction.id}`} className="text-[13px] font-medium text-orange hover:text-orange-dark">Open transaction</Link>}>
+      <DetailSection title="Transaction">
         <DetailList
           items={[
             { label: "Transaction ID", value: d.transaction.id },

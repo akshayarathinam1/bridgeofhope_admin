@@ -166,3 +166,47 @@
     to { opacity: 1; max-height: 64px; transform: none; }
   }
 }
+
+/*
+ * Dropdown lists (<select>) in the brand colour. Chrome and Edge support customizable selects
+ * (appearance: base-select), so their open list gets brand-coloured hover and selection. Other
+ * browsers keep their system list. Unlayered on purpose so it wins over Tailwind's
+ * `appearance-none`. NativeSelect draws its own chevron, so the built-in one is hidden.
+ */
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+  select::picker-icon {
+    display: none;
+  }
+  ::picker(select) {
+    margin-block: 4px;
+    padding: 4px;
+    border: 1px solid var(--color-line, #e3e6ef);
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 12px 32px rgb(34 42 89 / 0.14);
+  }
+  select option {
+    padding: 8px 10px;
+    border-radius: 6px;
+    color: var(--color-navy, #222a59);
+    font-size: 0.875rem;
+  }
+  select option::checkmark {
+    display: none;
+  }
+  select option:hover,
+  select option:focus-visible {
+    background: var(--color-orange-soft, #fff1e8);
+    color: var(--color-orange-dark, #e65700);
+    outline: none;
+  }
+  select option:checked {
+    background: var(--color-orange, #ff6100);
+    color: #fff;
+    font-weight: 600;
+  }
+}

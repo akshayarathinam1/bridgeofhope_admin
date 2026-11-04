@@ -1,28 +1,28 @@
 ﻿"use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
+  Baby,
+  CircleX,
   FileText,
   HandHeart,
   Images,
   IndianRupee,
   LayoutGrid,
+  Mail,
   Receipt,
   RefreshCw,
   Repeat,
-  RotateCcw,
+  ShieldCheck,
+  TriangleAlert,
   Users,
   UsersRound,
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { DataTable } from "@/components/shared/data-table";
-import { DonorCell } from "@/components/shared/detail";
 import { EmptyState, ErrorState, Eyebrow, LoadingState, PageHeader, StatCard } from "@/components/shared/page";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -43,17 +43,15 @@ import {
   timeAgo,
   type RangePreset,
 } from "@/lib/format";
-import type { Kpi, VolunteerApp } from "@/types/api";
+import type { DashboardActivity, DashboardAlert, Kpi, VolunteerApp } from "@/types/api";
 
 export default function DashboardPage() {
   const { can, user } = useSession();
-  const router = useRouter();
   const qc = useQueryClient();
   const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: fetchDashboard });
   const d = dashboard.data;
 
   const showDonors = can("donations.view");       // Superadmin
-  const showTransactions = can("transactions.view"); // Superadmin
   const showVolunteers = can("volunteers.manage");  // Admin (Staff)
   const refreshing = dashboard.isFetching && !!d;
 
@@ -82,83 +80,46 @@ export default function DashboardPage() {
         }`}
         actions={
           <>
-            {can("reports.view") && (
-              <Button variant="outline" asChild>
-                <Link href="/reports"><Receipt aria-hidden /> Reports</Link>
-              </Button>
-            )}
             <Button variant="navy" onClick={refresh}><RefreshCw className={cn(refreshing && "animate-spin")} /> Refresh</Button>
           </>
         }
       />
 
-      {/* ── SUPERADMIN view: Transaction-style KPI cards ──────────────────── */}
+      {/* ── SUPERADMIN view: children, staff, donors, donations ───────────── */}
       {showDonors && (
         <>
           {dashboard.error ? (
             <Card><ErrorState error={dashboard.error} onRetry={() => dashboard.refetch()} /></Card>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {/* Gross Volume */}
               <SuperKpiCard
-                label="Gross volume"
-                icon={<IndianRupee className="size-[18px]" />}
-                value={d?.kpis.gross_inr?.value}
-                sub="All time"
-                footer={d?.kpis.gross_inr && (
-                  <span className="text-muted-foreground text-xs">
-                    Success rate{" "}
-                    <span className="font-semibold text-navy">
-                      {d.txn_summary?.success_rate ?? 0}%
-                    </span>
-                  </span>
-                )}
-                format={formatINR}
+                label="Total children"
+                icon={<Baby className="size-[18px]" />}
+                value={d?.overview ? (d.overview.total_children?.value ?? "—") : undefined}
+                sub={d?.overview?.total_children?.label ?? "No children figure recorded"}
               />
-              {/* Net Received */}
               <SuperKpiCard
-                label="Net received"
-                icon={<HandHeart className="size-[18px]" />}
-                value={d?.kpis.net_inr?.value}
-                sub="After processed refunds"
-                footer={d?.kpis.refunds_inr && (
-                  <span className="text-muted-foreground text-xs">
-                    Refunded{" "}
-                    <span className="font-semibold text-orange">
-                      {formatINR(d.kpis.refunds_inr.value)}
-                    </span>
-                  </span>
-                )}
-                format={formatINR}
-              />
-              {/* Transactions count */}
-              <SuperKpiCard
-                label="Transactions"
-                icon={<ArrowLeftRight className="size-[18px]" />}
-                value={d?.kpis.total_transactions?.value}
-                sub="All time"
-                footer={d?.txn_summary && (
-                  <span className="text-muted-foreground text-xs">
-                    {formatNumber(d.txn_summary.successful_count)} successful{" · "}
-                    <span className="font-semibold text-red-500">
-                      {d.txn_summary.failed_count} failed
-                    </span>
-                  </span>
-                )}
+                label="Staff members"
+                icon={<UsersRound className="size-[18px]" />}
+                value={d?.overview?.staff_members}
+                sub="Active Staff accounts"
                 format={formatNumber}
               />
-              {/* Refunds */}
               <SuperKpiCard
-                label="Refunds"
-                icon={<RotateCcw className="size-[18px]" />}
-                value={d?.kpis.refunds_inr?.value}
-                sub="All time · processed"
-                footer={d?.txn_summary && (
-                  <span className="text-muted-foreground text-xs">
-                    Waiting for gateway{" "}
-                    <span className="font-semibold text-orange">
-                      {formatINR(d.txn_summary.pending_refund_amount)}
-                    </span>
+                label="Active donors"
+                icon={<HandHeart className="size-[18px]" />}
+                value={d?.overview?.active_donors}
+                sub="Gave in the last 12 months"
+                format={formatNumber}
+              />
+              <SuperKpiCard
+                label="Total donations"
+                icon={<IndianRupee className="size-[18px]" />}
+                value={d?.kpis.donations_inr.value}
+                sub="Raised all time, after refunds"
+                footer={d && (
+                  <span className="text-xs text-muted-foreground">
+                    <span className="font-semibold text-navy">{formatNumber(d.kpis.successful_transactions.value)}</span> successful donations
                   </span>
                 )}
                 format={formatINR}
@@ -167,64 +128,13 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* Donation trend chart */}
-          {can("overview.totals") && (
-            <div className="mt-6 grid gap-6 xl:grid-cols-3">
-              <DonationOverview className="xl:col-span-2" />
-              <CauseAllocation />
-            </div>
-          )}
-
-          {/* Recent Transactions table */}
-          <div className="mt-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Recent transactions</CardTitle>
-                <CardDescription>Payment Gateway · Razorpay — latest payment attempts.</CardDescription>
-                <CardAction><ViewAll href="/transactions" /></CardAction>
-              </CardHeader>
-              <DataTable
-                rows={d?.recent_transactions}
-                loading={!d}
-                rowKey={(r) => r.id}
-                onRowClick={(r) => router.push(`/transactions?open=${r.id}`)}
-                rowLabel={(r) => `Open transaction ${r.id}`}
-                empty={{ title: "No transactions yet", description: "Payments processed through the gateway will appear here." }}
-                columns={[
-                  {
-                    header: "Transaction",
-                    primary: true,
-                    cell: (r) => (
-                      <span className="flex flex-col">
-                        <span className="font-mono text-xs font-semibold text-navy">{r.id}</span>
-                        <span className="mt-0.5 text-[11px] text-grey">{r.razorpay_order_id ?? "—"}</span>
-                      </span>
-                    ),
-                  },
-                  { header: "Date", cell: (r) => <span className="text-muted-foreground">{formatDate(r.created_at)}</span> },
-                  {
-                    header: "Donor",
-                    primary: true,
-                    cell: (r) => <DonorCell name={r.donor_name} anonymous={r.is_anonymous} />,
-                  },
-                  {
-                    header: "Method",
-                    cell: (r) => (
-                      <span className="rounded-md bg-page px-2 py-1 text-xs font-medium capitalize text-navy">
-                        {r.method ?? "—"}
-                      </span>
-                    ),
-                  },
-                  {
-                    header: "Amount",
-                    align: "right",
-                    primary: true,
-                    cell: (r) => <span className="font-semibold tabular-nums">{formatINR(r.amount_inr)}</span>,
-                  },
-                  { header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
-                ]}
-              />
-            </Card>
+          <div className="mt-6 grid gap-6 xl:grid-cols-3">
+            <DonationOverview className="xl:col-span-2" />
+            <AlertsCard alerts={d?.alerts} />
+          </div>
+          <div className="mt-6 grid gap-6 xl:grid-cols-3">
+            <ActivityCard activity={d?.activity} className="xl:col-span-2" />
+            <CauseAllocation />
           </div>
         </>
       )}
@@ -269,10 +179,11 @@ function SuperKpiCard({
 }: {
   label: string;
   icon: React.ReactNode;
-  value?: number;
+  /** A number to format, or text shown as is (e.g. "400+"). Undefined while loading. */
+  value?: number | string;
   sub: string;
   footer?: React.ReactNode;
-  format: (n: number) => string;
+  format?: (n: number) => string;
   accent?: boolean;
 }) {
   return (
@@ -288,7 +199,7 @@ function SuperKpiCard({
           <Skeleton className="h-9 w-36" />
         ) : (
           <p className={cn("text-3xl font-bold tabular-nums tracking-tight", accent ? "text-orange" : "text-navy")}>
-            {format(value)}
+            {typeof value === "number" && format ? format(value) : value}
           </p>
         )}
         <p className="mt-1 text-xs text-muted-foreground">{sub}</p>
@@ -395,7 +306,7 @@ function WebsiteCard({ className }: { className?: string }) {
   const tiles = [
     { href: "/programs", icon: LayoutGrid, label: "Programs live", value: programs.data && `${live} of ${programs.data.length}` },
     { href: "/gallery", icon: Images, label: "Photos on the site", value: photos.data?.count, note: hidden.data?.count ? `${hidden.data.count} hidden` : undefined },
-    { href: "/site-text", icon: FileText, label: "Home & About text", value: "Edit", note: "Hero, impact numbers, team" },
+    { href: "/site-text", icon: FileText, label: "Home & About text", value: "Edit", note: "Banner, About text, team" },
   ];
   return (
     <Card className={className}>
@@ -417,7 +328,87 @@ function WebsiteCard({ className }: { className?: string }) {
   );
 }
 
-// ─── Superadmin — Donation trend chart ──────────────────────────────────────
+// ─── Superadmin — Important alerts ───
+
+function AlertsCard({ alerts }: { alerts?: DashboardAlert[] }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Important alerts</CardTitle>
+        <CardDescription>Things that need someone&apos;s attention</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {!alerts ? (
+          Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-16 w-full" />)
+        ) : !alerts.length ? (
+          <EmptyState icon={<ShieldCheck className="size-6" />} title="All clear" description="No failed payments, stopped monthly donations or unanswered enquiries." />
+        ) : (
+          alerts.map((a) => (
+            <Link
+              key={a.kind}
+              href={a.href}
+              className={cn(
+                "flex gap-3 rounded-control border p-3 transition-colors",
+                a.tone === "danger" ? "border-danger/25 bg-danger/5 hover:bg-danger/10" : "border-orange/25 bg-orange-soft hover:bg-orange/10",
+              )}
+            >
+              <TriangleAlert className={cn("mt-0.5 size-4 shrink-0", a.tone === "danger" ? "text-danger" : "text-orange")} aria-hidden />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-navy">{a.title}</span>
+                <span className="mt-0.5 block text-[13px] leading-snug text-muted-foreground">{a.body}</span>
+              </span>
+            </Link>
+          ))
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ─── Superadmin — Recent activity ───
+
+const ACTIVITY_ICON: Record<DashboardActivity["kind"], { icon: React.ReactNode; tone: string }> = {
+  donation: { icon: <HandHeart className="size-4" />, tone: "bg-success-soft text-success" },
+  payment_failed: { icon: <CircleX className="size-4" />, tone: "bg-danger/10 text-danger" },
+  enquiry: { icon: <Mail className="size-4" />, tone: "bg-navy-soft text-navy" },
+};
+
+function ActivityCard({ activity, className }: { activity?: DashboardActivity[]; className?: string }) {
+  return (
+    <Card className={className}>
+      <CardHeader>
+        <CardTitle>Recent activity</CardTitle>
+        <CardDescription>Latest donations, failed payments and enquiries</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!activity ? (
+          <div className="space-y-3">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-11 w-full" />)}</div>
+        ) : !activity.length ? (
+          <EmptyState title="Nothing yet" description="Donations and enquiries will appear here as they come in." />
+        ) : (
+          <ul className="divide-y divide-border">
+            {activity.map((a, i) => (
+              <li key={`${a.kind}-${a.href}-${i}`}>
+                <Link href={a.href} className="-mx-2 flex items-center gap-3 rounded-control px-2 py-2.5 hover:bg-page">
+                  <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full", ACTIVITY_ICON[a.kind].tone)} aria-hidden>
+                    {ACTIVITY_ICON[a.kind].icon}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-navy">{a.title}</span>
+                    <span className="block truncate text-[13px] text-muted-foreground">{a.body}</span>
+                  </span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(a.at)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ─── Superadmin — Monthly donations chart ──────────────────────────────────────
 
 function DonationOverview({ className }: { className?: string }) {
   const [preset, setPreset] = useState<RangePreset | "custom">("12m");
@@ -434,7 +425,7 @@ function DonationOverview({ className }: { className?: string }) {
     <Card className={className}>
       <CardHeader className="flex flex-wrap justify-between">
         <div className="min-w-0">
-          <CardTitle>Donation overview</CardTitle>
+          <CardTitle>Monthly donations</CardTitle>
           <CardDescription>Net donations received each month</CardDescription>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">

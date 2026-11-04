@@ -2,42 +2,39 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { KeyRound, Lock, Mail } from "lucide-react";
+import { KeyRound, Mail } from "lucide-react";
 import { AuthShowcase } from "@/components/auth/AuthShowcase";
 import { IconField, SubmitButton } from "@/components/auth/fields";
 import { Button } from "@/components/ui/button";
-import { InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { InputGroupInput } from "@/components/ui/input-group";
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
-import { loginWithPassword, resendCode, verifyCode, type PasswordStep } from "@/lib/api/endpoints/auth";
+import { requestCode, resendCode, verifyCode, type SignInStep } from "@/lib/api/endpoints/auth";
 import { MOCK_CODE } from "@/lib/api/mocks/two-factor";
-import { USE_MOCKS } from "@/lib/config";
+import { MOCK_AUTH } from "@/lib/config";
 import { useSession } from "@/lib/auth/session";
 import { errorMessage } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 
-type Challenge = Extract<PasswordStep, { kind: "challenge" }>;
-
 export default function LoginPage() {
   const router = useRouter();
   const { status, signIn } = useSession();
-  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [challenge, setChallenge] = useState<SignInStep | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (status === "authenticated") router.replace("/");
   }, [status, router]);
 
-  async function onPassword(e: FormEvent<HTMLFormElement>) {
+  async function onEmail(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      const step = await loginWithPassword(String(form.get("email")), String(form.get("password")));
-      if (step.kind === "done") signIn(step.user);
-      else setChallenge(step);
+      setChallenge(await requestCode(String(form.get("email"))));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -51,6 +48,7 @@ export default function LoginPage() {
     const code = String(new FormData(e.currentTarget).get("code")).replace(/\s/g, "");
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const user = await verifyCode(challenge, code);
       // Next keeps this page's state after navigating away, so reset to the email step for the next sign-in.
@@ -83,42 +81,22 @@ export default function LoginPage() {
           </div>
 
           {!challenge ? (
-            // Distinct keys stop React reusing the password <input> as the code field.
-            <form key="password" onSubmit={onPassword} className="space-y-4">
+            // Distinct keys stop React reusing the email <input> as the code field.
+            <form key="email" onSubmit={onEmail} className="space-y-4">
               <IconField id="email" label="Email address" icon={<Mail />} tone="navy">
                 <InputGroupInput id="email" name="email" type="email" autoComplete="username" required autoFocus placeholder="you@example.org" />
               </IconField>
-              <div>
-                <IconField
-                  id="password"
-                  label="Password"
-                  icon={<Lock />}
-                  tone="orange"
-                  trailing={
-                    <InputGroupButton size="sm" onClick={() => setShowPassword((v) => !v)} aria-pressed={showPassword} className="h-8 px-2.5 text-[13px] text-navy hover:text-orange">
-                      {showPassword ? "Hide" : "Show"}
-                    </InputGroupButton>
-                  }
-                >
-                  <InputGroupInput id="password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required placeholder="••••••••" />
-                </IconField>
-                <div className="mt-2 flex justify-end">
-                  <HelpPopover trigger="Forgot password?" title="Reset your password" className="text-navy">
-                    Ask a Super Admin to send you a reset link from Users and roles. The link works once and expires after an hour.
-                  </HelpPopover>
-                </div>
-              </div>
-              {USE_MOCKS && (
+              {MOCK_AUTH && (
                 <p className="rounded-control bg-orange-soft px-3 py-2 text-xs leading-relaxed text-orange-dark">
-                  Sample data mode. Sign in with any password as akshaya@bridgeofhope.example (Super Admin) or priya@bridgeofhope.example (Admin).
+                  Sample data mode. Sign in as rathinamakshaya4@gmail.com (Super Admin) or priya@bridgeofhope.example (Admin).
                 </p>
               )}
               {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-              <SubmitButton busy={busy}>Continue</SubmitButton>
+              <SubmitButton busy={busy}>Email me a code</SubmitButton>
               <p className="pt-1 text-center text-[13px] text-navy">
                 Need access?{" "}
                 <HelpPopover trigger="Ask your super admin" title="Getting an account" className="text-orange">
-                  A Super Admin adds you from Users and roles. You&apos;ll get an email invitation to set your own password.
+                  A Super Admin adds you from Admin Management. Then sign in here with that email address and the code we send you. There&apos;s no password.
                 </HelpPopover>
               </p>
             </form>
@@ -140,20 +118,28 @@ export default function LoginPage() {
               </IconField>
               {challenge.mocked && (
                 <p className="rounded-control bg-orange-soft px-3 py-2 text-xs text-orange-dark">
-                  Preview mode: the backend doesn&apos;t send codes yet. Enter {MOCK_CODE}.
+                  Sample data mode: no email is sent. Enter {MOCK_CODE}.
                 </p>
               )}
+              {notice && <p role="status" className="text-sm text-success">{notice}</p>}
               {error && <p role="alert" className="text-sm text-danger">{error}</p>}
               <SubmitButton busy={busy}>Verify and sign in</SubmitButton>
               <div className="flex justify-between">
-                <Button variant="link" size="sm" className="h-auto px-0 font-normal text-muted-foreground hover:text-navy" onClick={() => { setChallenge(null); setError(null); }}>
+                <Button type="button" variant="link" size="sm" className="h-auto px-0 font-normal text-muted-foreground hover:text-navy" onClick={() => { setChallenge(null); setError(null); setNotice(null); }}>
                   Back
                 </Button>
                 <Button
+                  type="button"
                   variant="link"
                   size="sm"
                   className="h-auto px-0 text-navy hover:text-orange"
-                  onClick={() => resendCode(challenge).catch((err) => setError(errorMessage(err)))}
+                  onClick={() => {
+                    setError(null);
+                    setNotice(null);
+                    resendCode(challenge)
+                      .then(() => setNotice(`We sent a new code to ${challenge.emailHint}.`))
+                      .catch((err) => setError(errorMessage(err)));
+                  }}
                 >
                   Resend code
                 </Button>
