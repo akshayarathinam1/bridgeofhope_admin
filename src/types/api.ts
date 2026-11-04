@@ -1,4 +1,4 @@
-// Types for the admin API. Existing endpoints mirror apps/admin_api/serializers.py in
+﻿// Types for the admin API. Existing endpoints mirror apps/admin_api/serializers.py in
 // bridge-of-hope-backend; new ones follow docs/backend-contract.md.
 
 export type Role = "superadmin" | "admin";
@@ -70,9 +70,27 @@ export interface DashboardStats {
     donors: Kpi;
     successful_transactions: Kpi;
     active_monthly: Kpi;
+    /** Gross volume (before refunds) — Superadmin dashboard */
+    gross_inr?: Kpi;
+    /** Net received (after refunds) — Superadmin dashboard */
+    net_inr?: Kpi;
+    /** Total refunded amount — Superadmin dashboard */
+    refunds_inr?: Kpi;
+    /** All transaction attempts count — Superadmin dashboard */
+    total_transactions?: Kpi;
+  };
+  txn_summary?: {
+    success_rate: number;
+    failed_count: number;
+    successful_count: number;
+    pending_count: number;
+    refunded_amount: number;
+    pending_refund_amount: number;
   };
   recent_donations: DonationListItem[];
   recent_enquiries: Enquiry[];
+  /** Recent transactions — Superadmin dashboard */
+  recent_transactions?: Transaction[];
 }
 
 export interface TrendPoint {
@@ -190,6 +208,26 @@ export interface Enquiry {
   subject: string;
   message: string;
   status: EnquiryStatus;
+  admin_notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// ---------------------------------------------------------------------------
+// Volunteer applications (stored as Inquiry with inquiry_type="volunteer")
+// ---------------------------------------------------------------------------
+
+export type VolunteerStatus = "new" | "in_progress" | "resolved";
+
+export interface VolunteerApp {
+  id: number;
+  full_name: string;
+  email: string;
+  phone: string;
+  organization: string;
+  subject: string;      // "Volunteer Application — <Area>"
+  message: string;      // "<motivation>\n\nArea of interest: <area>\n\nAvailability: <slot>"
+  status: VolunteerStatus;
   admin_notes: string;
   created_at: string;
   updated_at: string;

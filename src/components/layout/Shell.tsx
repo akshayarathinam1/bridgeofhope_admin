@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -39,7 +39,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { enquiriesApi, notificationsApi } from "@/lib/api/endpoints/admin";
+import { enquiriesApi, notificationsApi, volunteersApi } from "@/lib/api/endpoints/admin";
 import { useSession } from "@/lib/auth/session";
 import { USE_MOCKS } from "@/lib/config";
 import { timeAgo } from "@/lib/format";
@@ -49,6 +49,7 @@ import { ROLE_LABEL } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 const NEW_ENQUIRIES = { status: "new", page: 1, search: "" };
+const NEW_VOLUNTEERS = { status: "new", page: 1, search: "" };
 const APP_NAME = "Bridge of Hope Admin";
 
 /** The sidebar's open/collapsed choice, saved by SidebarProvider in the `sidebar_state` cookie. */
@@ -67,6 +68,11 @@ export function Shell({ children }: { children: ReactNode }) {
     queryFn: () => enquiriesApi.list(NEW_ENQUIRIES),
     enabled: status === "authenticated" && can("enquiries.manage"),
   });
+  const newVolunteers = useQuery({
+    queryKey: ["volunteers", NEW_VOLUNTEERS],
+    queryFn: () => volunteersApi.list(NEW_VOLUNTEERS),
+    enabled: status === "authenticated" && can("volunteers.manage"),
+  });
 
   const allowed = role ? canAccess(role, pathname) : false;
 
@@ -84,7 +90,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const current = findNavItem(pathname);
   const name = [user?.first_name, user?.last_name].filter(Boolean).join(" ") || user?.username || "";
   const initials = `${(user?.first_name?.[0] ?? user?.username?.[0] ?? "?").toUpperCase()}${user?.last_name?.[0]?.toUpperCase() ?? ""}`;
-  const counts: Record<string, number | undefined> = { "/enquiries": newEnquiries.data?.count };
+  const counts: Record<string, number | undefined> = { "/enquiries": newEnquiries.data?.count, "/volunteers": newVolunteers.data?.count };
 
   return (
     <SidebarProvider key="shell" defaultOpen={defaultOpen}>

@@ -1,4 +1,4 @@
-import {
+﻿import {
   ArrowLeftRight,
   BarChart3,
   BellRing,
@@ -9,9 +9,9 @@ import {
   LayoutGrid,
   Mail,
   Repeat,
-  Scale,
   ScrollText,
   Settings,
+  Users,
   UsersRound,
   type LucideIcon,
 } from "lucide-react";
@@ -42,11 +42,11 @@ export const NAV: NavItem[] = [
   { href: "/gallery", label: "Gallery", icon: Images, group: "Website", capability: "content.manage" },
   { href: "/site-text", label: "Site text", icon: FileText, group: "Website", capability: "content.manage" },
   { href: "/enquiries", label: "Contact messages", icon: Mail, group: "Website", capability: "enquiries.manage", record: (id) => `Message #${id}` },
+  { href: "/volunteers", label: "Volunteers", icon: Users, group: "Website", capability: "volunteers.manage", record: (id) => `Volunteer #${id}` },
 
   { href: "/donations", label: "Donations", icon: HandHeart, group: "Finance", capability: "donations.view", record: (id) => `Donation #${shortId(id)}` },
   { href: "/subscriptions", label: "Monthly donations", icon: Repeat, group: "Finance", capability: "subscriptions.manage" },
   { href: "/transactions", label: "Transactions", icon: ArrowLeftRight, group: "Finance", capability: "transactions.view", record: (id) => `Transaction ${id}` },
-  { href: "/reconciliation", label: "Reconciliation", icon: Scale, group: "Finance", capability: "reconciliation.view" },
   { href: "/reports", label: "Reports", icon: BarChart3, group: "Finance", capability: "reports.view" },
 
   { href: "/notifications-log", label: "Notifications log", icon: BellRing, group: "Governance", capability: "logs.view" },

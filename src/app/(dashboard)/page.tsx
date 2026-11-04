@@ -1,10 +1,25 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ArrowUpRight, FileText, HandHeart, Images, LayoutGrid, Mail, Receipt, RefreshCw, Repeat, UsersRound } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  ArrowUpRight,
+  FileText,
+  HandHeart,
+  Images,
+  IndianRupee,
+  LayoutGrid,
+  Receipt,
+  RefreshCw,
+  Repeat,
+  RotateCcw,
+  Users,
+  UsersRound,
+} from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { DataTable } from "@/components/shared/data-table";
 import { DonorCell } from "@/components/shared/detail";
@@ -15,11 +30,20 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { contentApi, fetchDashboard, fetchTrend, reportsApi } from "@/lib/api/endpoints/admin";
+import { contentApi, fetchDashboard, fetchTrend, reportsApi, volunteersApi } from "@/lib/api/endpoints/admin";
 import { useSession } from "@/lib/auth/session";
 import { cn } from "@/lib/utils";
-import { RANGE_LABEL, formatDate, formatINR, formatINRCompact, formatNumber, presetRange, timeAgo, type RangePreset } from "@/lib/format";
-import type { Kpi } from "@/types/api";
+import {
+  RANGE_LABEL,
+  formatDate,
+  formatINR,
+  formatINRCompact,
+  formatNumber,
+  presetRange,
+  timeAgo,
+  type RangePreset,
+} from "@/lib/format";
+import type { Kpi, VolunteerApp } from "@/types/api";
 
 export default function DashboardPage() {
   const { can, user } = useSession();
@@ -27,13 +51,21 @@ export default function DashboardPage() {
   const qc = useQueryClient();
   const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: fetchDashboard });
   const d = dashboard.data;
-  const showEnquiries = can("enquiries.manage");
-  // Donor names are Super Admin only; staff get a website card in that slot instead.
-  const showDonors = can("donations.view");
+
+  const showDonors = can("donations.view");       // Superadmin
+  const showTransactions = can("transactions.view"); // Superadmin
+  const showVolunteers = can("volunteers.manage");  // Admin (Staff)
   const refreshing = dashboard.isFetching && !!d;
 
+  // Volunteer applications — fetched separately for the admin dashboard card
+  const volunteers = useQuery({
+    queryKey: ["volunteers", "dashboard"],
+    queryFn: () => volunteersApi.list({ status: "", page: 1, search: "" }),
+    enabled: showVolunteers,
+  });
+
   function refresh() {
-    for (const key of ["dashboard", "trend", "report", "content"]) qc.invalidateQueries({ queryKey: [key] });
+    for (const key of ["dashboard", "trend", "report", "content", "volunteers"]) qc.invalidateQueries({ queryKey: [key] });
   }
 
   return (
@@ -41,7 +73,13 @@ export default function DashboardPage() {
       <PageHeader
         eyebrow={formatDate(new Date().toISOString(), "EEEE, d MMMM yyyy")}
         title="Overview"
-        description={`Welcome back${user?.first_name ? `, ${user.first_name}` : ""}. ${showDonors ? "Here's how donations and enquiries are doing." : "Here's how the foundation is doing and what's waiting on the website."}`}
+        description={`Welcome back${user?.first_name ? `, ${user.first_name}` : ""}. ${
+          showDonors
+            ? "Here's a live summary of donations and transactions."
+            : showVolunteers
+            ? "Here's the latest volunteer applications and website status."
+            : "Here's how the foundation is doing."
+        }`}
         actions={
           <>
             {can("reports.view") && (
@@ -54,87 +92,299 @@ export default function DashboardPage() {
         }
       />
 
-      {dashboard.error ? (
-        <Card><ErrorState error={dashboard.error} onRetry={() => dashboard.refetch()} /></Card>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiCard label="Total funds received" icon={<HandHeart className="size-[18px]" />} kpi={d?.kpis.donations_inr} format={formatINR} />
-          <KpiCard label="Unique supporters" icon={<UsersRound className="size-[18px]" />} kpi={d?.kpis.donors} format={formatNumber} />
-          <KpiCard label="Successful payments" icon={<Receipt className="size-[18px]" />} kpi={d?.kpis.successful_transactions} format={formatNumber} />
-          <KpiCard label="Monthly donors" icon={<Repeat className="size-[18px]" />} kpi={d?.kpis.active_monthly} format={formatNumber} accent unit="active" />
-        </div>
-      )}
+      {/* ── SUPERADMIN view: Transaction-style KPI cards ──────────────────── */}
+      {showDonors && (
+        <>
+          {dashboard.error ? (
+            <Card><ErrorState error={dashboard.error} onRetry={() => dashboard.refetch()} /></Card>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {/* Gross Volume */}
+              <SuperKpiCard
+                label="Gross volume"
+                icon={<IndianRupee className="size-[18px]" />}
+                value={d?.kpis.gross_inr?.value}
+                sub="All time"
+                footer={d?.kpis.gross_inr && (
+                  <span className="text-muted-foreground text-xs">
+                    Success rate{" "}
+                    <span className="font-semibold text-navy">
+                      {d.txn_summary?.success_rate ?? 0}%
+                    </span>
+                  </span>
+                )}
+                format={formatINR}
+              />
+              {/* Net Received */}
+              <SuperKpiCard
+                label="Net received"
+                icon={<HandHeart className="size-[18px]" />}
+                value={d?.kpis.net_inr?.value}
+                sub="After processed refunds"
+                footer={d?.kpis.refunds_inr && (
+                  <span className="text-muted-foreground text-xs">
+                    Refunded{" "}
+                    <span className="font-semibold text-orange">
+                      {formatINR(d.kpis.refunds_inr.value)}
+                    </span>
+                  </span>
+                )}
+                format={formatINR}
+              />
+              {/* Transactions count */}
+              <SuperKpiCard
+                label="Transactions"
+                icon={<ArrowLeftRight className="size-[18px]" />}
+                value={d?.kpis.total_transactions?.value}
+                sub="All time"
+                footer={d?.txn_summary && (
+                  <span className="text-muted-foreground text-xs">
+                    {formatNumber(d.txn_summary.successful_count)} successful{" · "}
+                    <span className="font-semibold text-red-500">
+                      {d.txn_summary.failed_count} failed
+                    </span>
+                  </span>
+                )}
+                format={formatNumber}
+              />
+              {/* Refunds */}
+              <SuperKpiCard
+                label="Refunds"
+                icon={<RotateCcw className="size-[18px]" />}
+                value={d?.kpis.refunds_inr?.value}
+                sub="All time · processed"
+                footer={d?.txn_summary && (
+                  <span className="text-muted-foreground text-xs">
+                    Waiting for gateway{" "}
+                    <span className="font-semibold text-orange">
+                      {formatINR(d.txn_summary.pending_refund_amount)}
+                    </span>
+                  </span>
+                )}
+                format={formatINR}
+                accent
+              />
+            </div>
+          )}
 
-      {can("overview.totals") && (
-        <div className="mt-6 grid gap-6 xl:grid-cols-3">
-          <DonationOverview className="xl:col-span-2" />
-          <CauseAllocation />
-        </div>
-      )}
+          {/* Donation trend chart */}
+          {can("overview.totals") && (
+            <div className="mt-6 grid gap-6 xl:grid-cols-3">
+              <DonationOverview className="xl:col-span-2" />
+              <CauseAllocation />
+            </div>
+          )}
 
-      <div className={cn("mt-6 grid gap-6", showEnquiries && "xl:grid-cols-3")}>
-        {showDonors ? (
-          <Card className={showEnquiries ? "xl:col-span-2" : ""}>
-            <CardHeader>
-              <CardTitle>Recent donations</CardTitle>
-              <CardDescription>The latest gifts made on the website.</CardDescription>
-              <CardAction><ViewAll href="/donations" /></CardAction>
-            </CardHeader>
-            <DataTable
-              rows={d?.recent_donations}
-              loading={!d}
-              rowKey={(r) => r.id}
-              onRowClick={(r) => router.push(`/donations?open=${r.id}`)}
-              rowLabel={(r) => `Open donation from ${r.donor_name}`}
-              empty={{ title: "No donations yet", description: "Donations made on the website will appear here." }}
-              columns={[
-                { header: "Donor", primary: true, cell: (r) => <DonorCell name={r.donor_name} anonymous={r.is_anonymous} monthly={r.frequency === "monthly"} /> },
-                { header: "Amount", align: "right", primary: true, cell: (r) => <span className="font-semibold">{formatINR(r.amount_inr)}</span> },
-                { header: "Cause", cell: (r) => <span className="rounded-md bg-page px-2 py-1 text-xs font-medium text-navy">{r.campaign_name}</span> },
-                { header: "Date", cell: (r) => <span className="text-muted-foreground">{formatDate(r.paid_at ?? r.created_at)}</span> },
-                { header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
-              ]}
-            />
-          </Card>
-        ) : (
-          can("content.manage") && <WebsiteCard className={showEnquiries ? "xl:col-span-2" : ""} />
-        )}
-
-        {showEnquiries && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Contact messages</CardTitle>
-              <CardDescription>Newest messages from the contact form.</CardDescription>
-              <CardAction><ViewAll href="/enquiries" /></CardAction>
-            </CardHeader>
-            {!d ? (
-              <LoadingState />
-            ) : d.recent_enquiries.length === 0 ? (
-              <EmptyState icon={<Mail className="size-6" />} title="No messages yet" description="Messages from the website contact form will appear here." />
-            ) : (
-              <ul className="space-y-2.5 px-5 pb-5 sm:px-6">
-                {d.recent_enquiries.map((e) => (
-                  <li key={e.id}>
-                    <Link href={`/enquiries?open=${e.id}`} className="block rounded-control bg-page/70 p-3.5 transition-colors hover:bg-page">
-                      <span className="flex items-center justify-between gap-3">
-                        <span className={cn("truncate text-sm text-navy", e.status === "new" ? "font-semibold" : "font-medium")}>{e.full_name}</span>
-                        <StatusBadge status={e.status} />
+          {/* Recent Transactions table */}
+          <div className="mt-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Recent transactions</CardTitle>
+                <CardDescription>Payment Gateway · Razorpay — latest payment attempts.</CardDescription>
+                <CardAction><ViewAll href="/transactions" /></CardAction>
+              </CardHeader>
+              <DataTable
+                rows={d?.recent_transactions}
+                loading={!d}
+                rowKey={(r) => r.id}
+                onRowClick={(r) => router.push(`/transactions?open=${r.id}`)}
+                rowLabel={(r) => `Open transaction ${r.id}`}
+                empty={{ title: "No transactions yet", description: "Payments processed through the gateway will appear here." }}
+                columns={[
+                  {
+                    header: "Transaction",
+                    primary: true,
+                    cell: (r) => (
+                      <span className="flex flex-col">
+                        <span className="font-mono text-xs font-semibold text-navy">{r.id}</span>
+                        <span className="mt-0.5 text-[11px] text-grey">{r.razorpay_order_id ?? "—"}</span>
                       </span>
-                      <span className="mt-1 block truncate text-[13px] text-muted-foreground">{e.subject}</span>
-                      <span className="mt-2 block text-xs text-grey">{timeAgo(e.created_at)}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+                    ),
+                  },
+                  { header: "Date", cell: (r) => <span className="text-muted-foreground">{formatDate(r.created_at)}</span> },
+                  {
+                    header: "Donor",
+                    primary: true,
+                    cell: (r) => <DonorCell name={r.donor_name} anonymous={r.is_anonymous} />,
+                  },
+                  {
+                    header: "Method",
+                    cell: (r) => (
+                      <span className="rounded-md bg-page px-2 py-1 text-xs font-medium capitalize text-navy">
+                        {r.method ?? "—"}
+                      </span>
+                    ),
+                  },
+                  {
+                    header: "Amount",
+                    align: "right",
+                    primary: true,
+                    cell: (r) => <span className="font-semibold tabular-nums">{formatINR(r.amount_inr)}</span>,
+                  },
+                  { header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
+                ]}
+              />
+            </Card>
+          </div>
+        </>
+      )}
+
+      {/* ── ADMIN (Staff) view: volunteer + website KPI cards ─────────────── */}
+      {!showDonors && (
+        <>
+          {dashboard.error ? (
+            <Card><ErrorState error={dashboard.error} onRetry={() => dashboard.refetch()} /></Card>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <KpiCard label="Total funds received" icon={<HandHeart className="size-[18px]" />} kpi={d?.kpis.donations_inr} format={formatINR} />
+              <KpiCard label="Unique supporters" icon={<UsersRound className="size-[18px]" />} kpi={d?.kpis.donors} format={formatNumber} />
+              <KpiCard label="Successful payments" icon={<Receipt className="size-[18px]" />} kpi={d?.kpis.successful_transactions} format={formatNumber} />
+              <KpiCard label="Monthly donors" icon={<Repeat className="size-[18px]" />} kpi={d?.kpis.active_monthly} format={formatNumber} accent unit="active" />
+            </div>
+          )}
+
+          <div className={cn("mt-6 grid gap-6", showVolunteers && "xl:grid-cols-3")}>
+            {can("content.manage") && <WebsiteCard className={showVolunteers ? "xl:col-span-2" : ""} />}
+
+            {showVolunteers && (
+              <VolunteersCard volunteers={volunteers.data?.results ?? []} loading={volunteers.isLoading} />
             )}
-          </Card>
-        )}
-      </div>
+          </div>
+        </>
+      )}
     </>
   );
 }
 
-/** Staff's view of the public site: what's live, and shortcuts to each editor. */
+// ─── Superadmin KPI card ────────────────────────────────────────────────────
+
+function SuperKpiCard({
+  label,
+  icon,
+  value,
+  sub,
+  footer,
+  format,
+  accent,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  value?: number;
+  sub: string;
+  footer?: React.ReactNode;
+  format: (n: number) => string;
+  accent?: boolean;
+}) {
+  return (
+    <Card className={cn(accent && "border-orange/40 bg-orange/5")}>
+      <CardHeader className="flex flex-row items-start justify-between pb-2">
+        <span className="text-sm font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
+        <span className={cn("rounded-lg p-2", accent ? "bg-orange/15 text-orange" : "bg-page text-navy")}>
+          {icon}
+        </span>
+      </CardHeader>
+      <CardContent>
+        {value === undefined ? (
+          <Skeleton className="h-9 w-36" />
+        ) : (
+          <p className={cn("text-3xl font-bold tabular-nums tracking-tight", accent ? "text-orange" : "text-navy")}>
+            {format(value)}
+          </p>
+        )}
+        <p className="mt-1 text-xs text-muted-foreground">{sub}</p>
+        {footer && <div className="mt-3 border-t border-line pt-3">{footer}</div>}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ─── Staff (admin) KPI card ─────────────────────────────────────────────────
+
+function KpiCard({
+  label,
+  icon,
+  kpi,
+  format,
+  accent,
+  unit = "this month",
+}: {
+  label: string;
+  icon: React.ReactNode;
+  kpi?: Kpi;
+  format: (n: number) => string;
+  accent?: boolean;
+  unit?: string;
+}) {
+  return (
+    <StatCard
+      label={label}
+      icon={icon}
+      accent={accent}
+      loading={!kpi}
+      value={kpi && format(kpi.value)}
+      sub="All time"
+      footer={kpi && [<>{format(kpi.this_month)} {unit === "active" ? "started this month" : unit}</>, <>{format(kpi.last_month)} last month</>]}
+    />
+  );
+}
+
+// ─── Shared helpers ─────────────────────────────────────────────────────────
+
+function ViewAll({ href }: { href: string }) {
+  return (
+    <Link href={href} className="inline-flex items-center gap-1 text-[13px] font-medium text-orange hover:text-orange-dark">
+      View all <ArrowRight className="size-3.5" aria-hidden />
+    </Link>
+  );
+}
+
+// ─── Staff — Volunteer Applications card ────────────────────────────────────
+
+function VolunteersCard({ volunteers, loading }: { volunteers: VolunteerApp[]; loading: boolean }) {
+  function parseArea(subject: string) {
+    const m = subject.match(/Volunteer Application\s*[–-]\s*(.+)/i);
+    return m ? m[1].trim() : "General";
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Volunteer applications</CardTitle>
+        <CardDescription>Newest applicants waiting for a response.</CardDescription>
+        <CardAction><ViewAll href="/volunteers" /></CardAction>
+      </CardHeader>
+      {loading ? (
+        <LoadingState />
+      ) : volunteers.length === 0 ? (
+        <EmptyState icon={<Users className="size-6" />} title="No applications yet" description="Volunteer applications from the website will appear here." />
+      ) : (
+        <ul className="space-y-2.5 px-5 pb-5 sm:px-6">
+          {volunteers.slice(0, 5).map((v) => (
+            <li key={v.id}>
+              <Link href={`/volunteers?open=${v.id}`} className="block rounded-control bg-page/70 p-3.5 transition-colors hover:bg-page">
+                <span className="flex items-center justify-between gap-3">
+                  <span className={cn("truncate text-sm text-navy", v.status === "new" ? "font-semibold" : "font-medium")}>
+                    {v.full_name}
+                  </span>
+                  <StatusBadge status={v.status} />
+                </span>
+                <span className="mt-1 block text-[13px] text-muted-foreground">
+                  <span className="rounded-md bg-page px-1.5 py-0.5 text-xs font-medium text-navy">
+                    {parseArea(v.subject)}
+                  </span>
+                </span>
+                <span className="mt-2 block text-xs text-grey">{timeAgo(v.created_at)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+// ─── Staff — Website status card ────────────────────────────────────────────
+
 function WebsiteCard({ className }: { className?: string }) {
   const programs = useQuery({ queryKey: ["content", "programs"], queryFn: contentApi.programs.list });
   const shown = { is_active: "true", page: 1 };
@@ -167,31 +417,7 @@ function WebsiteCard({ className }: { className?: string }) {
   );
 }
 
-function ViewAll({ href }: { href: string }) {
-  return (
-    <Link href={href} className="inline-flex items-center gap-1 text-[13px] font-medium text-orange hover:text-orange-dark">
-      View all <ArrowRight className="size-3.5" aria-hidden />
-    </Link>
-  );
-}
-
-/**
- * All-time figure, with this month so far beside last month in the footer. Plain numbers rather
- * than a percentage: early in a month a percentage always reads as a steep fall.
- */
-function KpiCard({ label, icon, kpi, format, accent, unit = "this month" }: { label: string; icon: React.ReactNode; kpi?: Kpi; format: (n: number) => string; accent?: boolean; unit?: string }) {
-  return (
-    <StatCard
-      label={label}
-      icon={icon}
-      accent={accent}
-      loading={!kpi}
-      value={kpi && format(kpi.value)}
-      sub="All time"
-      footer={kpi && [<>{format(kpi.this_month)} {unit === "active" ? "started this month" : unit}</>, <>{format(kpi.last_month)} last month</>]}
-    />
-  );
-}
+// ─── Superadmin — Donation trend chart ──────────────────────────────────────
 
 function DonationOverview({ className }: { className?: string }) {
   const [preset, setPreset] = useState<RangePreset | "custom">("12m");
@@ -270,9 +496,10 @@ function DonationOverview({ className }: { className?: string }) {
   );
 }
 
+// ─── Superadmin — Cause allocation ──────────────────────────────────────────
+
 const CAUSE_COLORS = ["bg-navy", "bg-orange", "bg-navy/60", "bg-orange/60", "bg-grey"];
 
-/** This financial year's net donations split across the five programs. */
 function CauseAllocation() {
   const fy = presetRange("fy");
   const report = useQuery({ queryKey: ["report", { type: "cause", ...fy }], queryFn: () => reportsApi.get("cause", fy.from, fy.to) });

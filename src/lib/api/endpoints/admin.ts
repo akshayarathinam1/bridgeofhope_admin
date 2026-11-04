@@ -1,4 +1,4 @@
-import { api, download, toFormData } from "@/lib/api/client";
+﻿import { api, download, toFormData } from "@/lib/api/client";
 import type {
   AboutSection,
   ActionResult,
@@ -16,6 +16,7 @@ import type {
   DonationDetail,
   DonationListItem,
   Enquiry,
+  VolunteerApp,
   FoundationSettings,
   MockEmailPreview,
   NotificationItem,
@@ -76,6 +77,19 @@ export const enquiriesApi = {
     api<Enquiry>(`admin/inquiries/${id}/`, { method: "PATCH", body: values }),
   remove: (id: number) => api<void>(`admin/inquiries/${id}/`, { method: "DELETE" }),
 };
+
+// ---------------------------------------------------------------------------
+// Volunteer applications (Inquiry filtered by inquiry_type=volunteer)
+// ---------------------------------------------------------------------------
+
+export const volunteersApi = {
+  list: (query: Query) => api<Paginated<VolunteerApp>>("admin/inquiries/", { query: { ...query, inquiry_type: "volunteer" } }),
+  get: (id: number) => api<VolunteerApp>(`admin/inquiries/${id}/`),
+  update: (id: number, values: Partial<Pick<VolunteerApp, "status" | "admin_notes">>) =>
+    api<VolunteerApp>(`admin/inquiries/${id}/`, { method: "PATCH", body: values }),
+  remove: (id: number) => api<void>(`admin/inquiries/${id}/`, { method: "DELETE" }),
+};
+
 
 // ---------------------------------------------------------------------------
 // Admin accounts

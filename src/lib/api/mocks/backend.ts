@@ -1,4 +1,4 @@
-// In-memory stand-in for the Django API. With USE_MOCKS, client.ts sends every request here
+﻿// In-memory stand-in for the Django API. With USE_MOCKS, client.ts sends every request here
 // instead of the network. Routes, shapes and permission checks follow docs/backend-contract.md;
 // state lives for the page session and a reload starts fresh.
 import { CAUSES } from "@/lib/causes";
@@ -422,18 +422,41 @@ function kpi(values: (inMonth: (iso: string | null) => boolean) => number) {
 
 function dashboard(me: MockUser): DashboardStats {
   const captured = payments.filter(isCaptured);
+  const failed = payments.filter((p) => p.outcome === "failed");
+  const pending = payments.filter((p) => p.outcome === "created");
+  const allTxns = payments;
   const firstGift = new Map<number, string>();
   for (const p of [...captured].reverse()) if (!firstGift.has(p.donor.id)) firstGift.set(p.donor.id, p.paid_at!);
+  const refundedAll = captured.reduce((s, p) => s + processedRefunds(p), 0);
+  const grossAll = captured.reduce((s, p) => s + p.amount, 0);
+  const successRate = allTxns.length > 0 ? Math.round((captured.length / allTxns.length) * 1000) / 10 : 0;
+  const pendingRefundAmt = captured.reduce((s, p) => s + (pendingRefund(p)?.amount_inr ?? 0), 0);
   return {
     kpis: {
+      // Combined overall donation net (both roles)
       donations_inr: kpi((inMonth) => captured.filter((p) => inMonth(p.paid_at)).reduce((s, p) => s + p.amount - processedRefunds(p), 0)),
       donors: kpi((inMonth) => [...firstGift.values()].filter((d) => inMonth(d)).length),
       successful_transactions: kpi((inMonth) => captured.filter((p) => inMonth(p.paid_at)).length),
       active_monthly: kpi((inMonth) => [...subscriptions.values()].filter((s) => s.status === "active" && inMonth(s.started_at)).length),
+      // Superadmin dashboard KPI cards
+      gross_inr: kpi((inMonth) => captured.filter((p) => inMonth(p.paid_at)).reduce((s, p) => s + p.amount, 0)),
+      net_inr: kpi((inMonth) => captured.filter((p) => inMonth(p.paid_at)).reduce((s, p) => s + p.amount - processedRefunds(p), 0)),
+      refunds_inr: kpi((inMonth) => captured.filter((p) => inMonth(p.paid_at)).reduce((s, p) => s + processedRefunds(p), 0)),
+      total_transactions: kpi((inMonth) => allTxns.filter((p) => inMonth(p.paid_at ?? p.created_at)).length),
+    },
+    txn_summary: {
+      success_rate: successRate,
+      failed_count: failed.length,
+      successful_count: captured.length,
+      pending_count: pending.length,
+      refunded_amount: refundedAll,
+      pending_refund_amount: pendingRefundAmt,
     },
     // Staff see totals only: no donor names leave the server for them.
     recent_donations: can(me.role, "donations.view") ? payments.slice(0, 5).map(donationItem) : [],
     recent_enquiries: can(me.role, "enquiries.manage") ? enquiries.slice(0, 3) : [],
+    // Superadmin sees recent transactions on the dashboard
+    recent_transactions: can(me.role, "transactions.view") ? payments.slice(0, 8).map(transactionItem) : [],
   };
 }
 
@@ -756,7 +779,7 @@ const GUARDS: [RegExp, Capability][] = [
   [/^admin\/(donations|receipts)\//, "donations.view"],
   [/^admin\/dashboard\//, "overview.totals"],
   [/^admin\/subscriptions\//, "subscriptions.manage"],
-  [/^admin\/reconciliation\//, "reconciliation.view"],
+  [/^admin\/reconciliation\//, "donations.manage"],
   [/^admin\/(notification-log|audit-log)\//, "logs.view"],
   [/^admin\/content\//, "content.manage"],
   [/^admin\/inquiries\//, "enquiries.manage"],
