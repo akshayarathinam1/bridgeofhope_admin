@@ -4,8 +4,18 @@
 import { CAUSES } from "@/lib/causes";
 import { can, type Capability } from "@/lib/permissions";
 import type {
+  AboutSection,
   AdminUser,
+  AuditLogEntry,
   DashboardStats,
+  GalleryImage,
+  HeroSection,
+  ImpactStat,
+  NotificationLogEntry,
+  Program,
+  ReconciliationRun,
+  Subscription,
+  TeamMember,
   DonationDetail,
   DonationListItem,
   DonationStatus,
@@ -20,6 +30,7 @@ import type {
   Refund,
   Report,
   ReportType,
+  Role,
   SessionInfo,
   Transaction,
   TransactionDetail,
@@ -135,7 +146,7 @@ function financialYear(iso: string) {
   return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
 }
 
-const subscriptions = new Map<string, { id: string; status: string; paid_cycles: number; started_at: string }>();
+const subscriptions = new Map<string, { id: string; status: string; paid_cycles: number; started_at: string; cancelled_at?: string }>();
 const payments: Payment[] = [];
 let receiptSeq = 180;
 for (let i = 0; i < 240; i++) {
@@ -219,6 +230,114 @@ const enquiries: Enquiry[] = enquiryRows.map(([name, org, subject, message, stat
 const events: NotificationItem[] = [
   { id: "admin-seed", kind: "admin", title: "Admin deactivated", body: "Divya Menon's account was deactivated.", href: "/admins", created_at: daysAgo(4), read: false },
 ];
+
+// --- Website content -----------------------------------------------------------
+
+/** A flat coloured stand-in for an uploaded photo, so the sample gallery has something to show. */
+function placeholderImage(label: string, hue: number) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420"><rect width="640" height="420" fill="hsl(${hue} 45% 82%)"/><circle cx="520" cy="90" r="46" fill="hsl(${hue} 50% 92%)"/><path d="M0 420 L210 230 L330 330 L430 260 L640 420Z" fill="hsl(${hue} 40% 62%)"/><text x="32" y="60" font-family="sans-serif" font-size="26" fill="hsl(${hue} 45% 28%)">${label}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+const PROGRAM_COPY: Record<string, [string, string, string, number]> = {
+  "education": ["Books, fees and tutoring for children who would otherwise leave school.", "Scholarships, after-school tutoring and school kits for 400 children across Chennai.", "📚", 210],
+  "child-orphan-care": ["A safe home and a family for children without one.", "Our home in Tambaram cares for 38 children with meals, schooling and counselling.", "🏠", 25],
+  "elderly-care": ["Dignity, company and care for elders living alone.", "Daily meals, health checks and a day centre for 120 elders.", "🧓", 280],
+  "medical-support": ["Treatment for families who can't afford it.", "Free medical camps in villages and help with hospital bills for surgeries.", "🩺", 0],
+  "social-services": ["Relief and support when families need it most.", "Flood relief, ration kits and skills training for women.", "🤝", 160],
+};
+
+const programs: Program[] = CAUSES.map((c, i) => {
+  const [tagline, description, icon, hue] = PROGRAM_COPY[c.slug];
+  return { id: i + 1, slug: c.slug, name: c.name, tagline, description, icon, cover_image: placeholderImage(c.name, hue), display_order: i, is_active: true };
+});
+
+const galleryCaptions = ["Morning class", "Distribution day", "Volunteers at work", "Annual day", "Health camp", "New building", "Festival celebration"];
+const gallery: GalleryImage[] = Array.from({ length: 16 }, (_, i) => {
+  const program = programs[i % programs.length];
+  const caption = galleryCaptions[i % galleryCaptions.length];
+  return {
+    id: i + 1, title: `${program.name}: ${caption}`, caption: `${caption} at our ${program.name.toLowerCase()} program.`,
+    image: placeholderImage(caption, PROGRAM_COPY[program.slug][3]), program: program.slug, category: program.slug,
+    display_order: i, is_active: i % 7 !== 5, uploaded_at: daysAgo(i * 6 + 1),
+  };
+});
+
+const hero: HeroSection[] = [{
+  id: 1, title: "Every child deserves a bridge to hope", subtitle: "Education, care and medical help for families in Tamil Nadu since 2009.",
+  description: "", cta_text: "Donate Now", cta_link: "/donate", background_image: placeholderImage("Hero", 210), is_active: true, updated_at: daysAgo(20),
+}];
+const impactStats: ImpactStat[] = [
+  ["Children in school", "400+", "📚"], ["Elders cared for", "120", "🧓"], ["Medical camps held", "65", "🩺"], ["Years of service", "16", "⭐"],
+].map(([label, value, icon], i) => ({ id: i + 1, label, value, icon, display_order: i, is_active: true }));
+const about: AboutSection[] = ([
+  ["mission", "Our Mission", "To give children, elders and families in need the education, care and medical help that lets them build a better life."],
+  ["vision", "Our Vision", "A society where no one is left behind because of poverty, age or illness."],
+  ["story", "Our Story", "Bridge of Hope began in 2009 when a group of friends started tutoring ten children in a borrowed classroom in Chennai."],
+  ["values", "Our Values", "Compassion, transparency and respect for every person we serve."],
+] as const).map(([section_type, title, content], i) => ({ id: i + 1, section_type, title, content, image: null, updated_at: daysAgo(40 + i) }));
+const team: TeamMember[] = [
+  ["Dr. Revathi Sundaram", "Founder & Trustee"], ["Anand Krishnan", "Programs Director"], ["Shalini George", "Head of Child Care"], ["Mohammed Rafiq", "Volunteer Coordinator"],
+].map(([name, role], i) => ({ id: i + 1, name, role, bio: "", photo: null, linkedin: "", display_order: i, is_active: true }));
+
+/** Admin CRUD collections at admin/content/<path>/, all with numeric ids. */
+const CONTENT: Record<string, { rows: { id: number }[]; name: (row: Values) => string; required: string[] }> = {
+  programs: { rows: programs, name: (r) => String(r.name), required: ["name", "slug", "description"] },
+  gallery: { rows: gallery, name: (r) => String(r.title || "Photo"), required: ["image"] },
+  hero: { rows: hero, name: () => "Home page hero", required: ["title"] },
+  "impact-stats": { rows: impactStats, name: (r) => String(r.label), required: ["label", "value"] },
+  about: { rows: about, name: (r) => String(r.title), required: ["section_type", "title", "content"] },
+  team: { rows: team, name: (r) => String(r.name), required: ["name", "role"] },
+};
+
+// --- Super Admin logs ------------------------------------------------------------
+
+const auditLog: AuditLogEntry[] = [
+  { id: "audit-3", user_name: "Akshaya Rathinam", action: "deactivated", entity_type: "user", entity_label: "Divya Menon", old_value: { is_active: true }, new_value: { is_active: false }, created_at: daysAgo(4) },
+  { id: "audit-2", user_name: "Priya Subramanian", action: "updated", entity_type: "program", entity_label: "Education", old_value: { tagline: "Books and fees for children." }, new_value: { tagline: programs[0].tagline }, created_at: daysAgo(9) },
+  { id: "audit-1", user_name: "Ramesh Iyer", action: "uploaded", entity_type: "gallery photo", entity_label: gallery[0].title, old_value: null, new_value: { title: gallery[0].title }, created_at: daysAgo(12) },
+];
+
+/** Who changed what. The backend writes one row for every admin mutation. */
+function audit(me: MockUser, action: string, entity_type: string, entity_label: string, old_value: Values | null, new_value: Values | null) {
+  auditLog.unshift({ id: `audit-${Date.now()}-${auditLog.length}`, user_name: fullName(me), action, entity_type, entity_label, old_value, new_value, created_at: stamp() });
+}
+
+/** Only the fields a change touched, before and after, for the audit log. */
+function diff(before: Values, values: Values) {
+  const keys = Object.keys(values).filter((k) => k in before && before[k] !== values[k]);
+  return [Object.fromEntries(keys.map((k) => [k, before[k]])), Object.fromEntries(keys.map((k) => [k, values[k]]))] as const;
+}
+
+const notificationLog: NotificationLogEntry[] = payments
+  .filter((p) => p.outcome === "paid")
+  .slice(0, 40)
+  .flatMap((p, i): NotificationLogEntry[] => {
+    const emailFailed = i % 11 === 4;
+    const rows: NotificationLogEntry[] = [{
+      id: `nl-${i}-e`, donation_id: p.id, recipient: p.donor.email, channel: "email", template: "receipt_80g",
+      status: emailFailed ? "failed" : "sent", error: emailFailed ? "Mailbox unavailable (550)" : "", sent_at: emailFailed ? null : p.paid_at, created_at: p.paid_at!,
+    }];
+    if (i % 3 === 0) {
+      const waFailed = i % 9 === 6;
+      rows.push({
+        id: `nl-${i}-w`, donation_id: p.id, recipient: p.donor.phone, channel: "whatsapp", template: "thank_you",
+        status: waFailed ? "failed" : "sent", error: waFailed ? "Number is not on WhatsApp" : "", sent_at: waFailed ? null : p.paid_at, created_at: p.paid_at!,
+      });
+    }
+    return rows;
+  });
+
+/** One run per day: our captured total against Razorpay's settlement report. */
+function reconcile(date: string, id: string): ReconciliationRun {
+  const day = payments.filter((p) => p.outcome === "paid" && p.paid_at?.slice(0, 10) === date);
+  const db = day.reduce((s, p) => s + p.amount, 0);
+  // Two sample days where a payment reached Razorpay but its webhook never marked it paid.
+  const missing = ["rec-3", "rec-9"].includes(id) ? [{ razorpay_payment_id: `pay_${alnum(14)}`, amount_inr: 1000, side: "razorpay" as const }] : [];
+  const razorpay = db + missing.reduce((s, u) => s + u.amount_inr, 0);
+  return { id, run_date: date, db_total_inr: db, razorpay_total_inr: razorpay, difference_inr: razorpay - db, status: missing.length ? "mismatch" : "matched", unmatched: missing };
+}
+const reconciliationRuns: ReconciliationRun[] = Array.from({ length: 30 }, (_, i) => reconcile(daysAgo(i + 1).slice(0, 10), `rec-${i + 1}`));
 
 // ---------------------------------------------------------------------------
 // Derived views
@@ -312,7 +431,8 @@ function dashboard(me: MockUser): DashboardStats {
       successful_transactions: kpi((inMonth) => captured.filter((p) => inMonth(p.paid_at)).length),
       active_monthly: kpi((inMonth) => [...subscriptions.values()].filter((s) => s.status === "active" && inMonth(s.started_at)).length),
     },
-    recent_donations: payments.slice(0, 5).map(donationItem),
+    // Staff see totals only: no donor names leave the server for them.
+    recent_donations: can(me.role, "donations.view") ? payments.slice(0, 5).map(donationItem) : [],
     recent_enquiries: can(me.role, "enquiries.manage") ? enquiries.slice(0, 3) : [],
   };
 }
@@ -582,24 +702,63 @@ const toAdmin = (u: MockUser): AdminUser => ({
   role: u.role, is_active: u.is_active, last_login: u.last_login, date_joined: u.date_joined,
 });
 const fullName = (u: { first_name: string; last_name: string; username: string }) => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username;
-const userFromToken = (token: string | null) => users.find((u) => token === `mock-access-${u.id}` && u.is_active);
+// Hybrid mode (NEXT_PUBLIC_MOCK_ROUTES): Django signs the user in, so the token here is a real JWT.
+// Mocked routes then act as the first sample user with the same role.
+let hybridRole: Role | null = null;
+export function setMockRole(role: Role | null) {
+  hybridRole = role;
+}
+const userFromToken = (token: string | null) =>
+  users.find((u) => token === `mock-access-${u.id}` && u.is_active) ??
+  (token && hybridRole ? users.find((u) => u.role === hybridRole && u.is_active && u.password_changed_at) : undefined);
+
+// Set-password links stand in for the backend's emails. Each user has at most one live link;
+// issuing a new one replaces the old. A user with no password_changed_at hasn't accepted their invite.
+interface SetupLink { userId: number; token: string; expires: number }
+const setupLinks: SetupLink[] = [];
+const INVITE_HOURS = 72;
+const RESET_HOURS = 1;
+
+function issueSetupLink(u: MockUser, hours: number) {
+  const link = { userId: u.id, token: crypto.randomUUID().replace(/-/g, ""), expires: Date.now() + hours * HOUR };
+  setupLinks.splice(0, setupLinks.length, ...setupLinks.filter((l) => l.userId !== u.id), link);
+  const url = `/set-password?uid=${btoa(String(u.id))}&token=${link.token}`;
+  console.info(`[mock email] to ${u.email}: ${url}`);
+  return url;
+}
+
+function findSetupLink(values: Values) {
+  let id = NaN;
+  try { id = Number(atob(String(values.uid ?? ""))); } catch {}
+  const link = setupLinks.find((l) => l.userId === id && l.token === values.token && l.expires > Date.now());
+  const target = link && users.find((u) => u.id === link.userId && u.is_active);
+  return link && target ? { link, target } : null;
+}
 
 // ---------------------------------------------------------------------------
 // Router
 // ---------------------------------------------------------------------------
 
-const PUBLIC = ["auth/token/", "auth/token/refresh/"];
+const PUBLIC = ["auth/token/", "auth/token/refresh/", "auth/password-setup/check/", "auth/password-setup/"];
+const LINK_INVALID = "This link has expired or has already been used.";
 
 /** Server-side capability per route prefix, checked before any handler runs. */
 const GUARDS: [RegExp, Capability][] = [
   [/^admin\/users\//, "admins.manage"],
   [/^admin\/settings\//, "settings.foundation"],
+  // The overview's per-cause split is totals only, so staff may read it; every other report is Super Admin.
+  [/^admin\/reports\/cause\/$/, "overview.totals"],
   [/^admin\/reports\//, "reports.view"],
   [/^admin\/transactions\/[^/]+\/refunds\/$/, "transactions.refund"],
   [/^admin\/transactions\//, "transactions.view"],
   [/^admin\/receipts\/\d+\/resend\/$/, "donations.manage"],
-  [/^admin\/donations\/export\/$/, "donations.manage"],
-  [/^admin\/(donations|receipts|dashboard)\//, "donations.view"],
+  [/^admin\/donations\/export\/$/, "donations.export"],
+  [/^admin\/(donations|receipts)\//, "donations.view"],
+  [/^admin\/dashboard\//, "overview.totals"],
+  [/^admin\/subscriptions\//, "subscriptions.manage"],
+  [/^admin\/reconciliation\//, "reconciliation.view"],
+  [/^admin\/(notification-log|audit-log)\//, "logs.view"],
+  [/^admin\/content\//, "content.manage"],
   [/^admin\/inquiries\//, "enquiries.manage"],
 ];
 
@@ -611,7 +770,8 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
   if (p === "auth/token/" && method === "POST") {
     const { email, password } = readBody(body) as { email?: string; password?: string };
     const found = users.find((u) => u.email.toLowerCase() === email?.trim().toLowerCase() && u.is_active);
-    if (!found || !password) return fail(401, "No active account found with the given credentials");
+    // An invited admin has no usable password until they open their link.
+    if (!found || !password || !found.password_changed_at) return fail(401, "No active account found with the given credentials");
     found.last_login = stamp();
     return json({ access: `mock-access-${found.id}`, refresh: `mock-refresh-${found.id}`, user: toProfile(found) });
   }
@@ -619,6 +779,25 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
     const refresh = String(readBody(body).refresh ?? "");
     const found = users.find((u) => refresh === `mock-refresh-${u.id}` && u.is_active);
     return found ? json({ access: `mock-access-${found.id}` }) : fail(401, "Token is invalid or expired");
+  }
+  if (p === "auth/password-setup/check/" && method === "POST") {
+    const found = findSetupLink(readBody(body));
+    if (!found) return fail(400, LINK_INVALID);
+    const { target } = found;
+    return json({ purpose: target.password_changed_at ? "reset" : "invite", email: target.email, first_name: target.first_name });
+  }
+  if (p === "auth/password-setup/" && method === "POST") {
+    const values = readBody(body);
+    const found = findSetupLink(values);
+    if (!found) return fail(400, LINK_INVALID);
+    const password = String(values.new_password ?? "");
+    if (password.length < 12) return fail(400, "Check the form.", { new_password: ["This password is too short. It must contain at least 12 characters."] });
+    if (/^\d+$/.test(password)) return fail(400, "Check the form.", { new_password: ["This password is entirely numeric."] });
+    const invite = !found.target.password_changed_at;
+    found.target.password_changed_at = stamp();
+    found.target.sessions = [];
+    setupLinks.splice(setupLinks.indexOf(found.link), 1);
+    return ok(invite ? "Your password is set. You can sign in now." : "Your password has been changed. Sign in with the new one.");
   }
 
   const me = userFromToken(token);
@@ -753,6 +932,7 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
     if (Object.keys(errors).length) return fail(400, "Check the form.", errors);
     const refund: Refund = { id: `rf_${hex(10)}`, razorpay_refund_id: `rfnd_${alnum(14)}`, amount_inr: amount, reason, status: "pending", requested_by: fullName(me), requested_at: stamp(), processed_at: null };
     found.refunds.push(refund);
+    audit(me, "refunded", "donation", found.txn, null, { amount_inr: amount, reason });
     // Stand-in for Razorpay's refund.processed webhook arriving a few seconds later.
     setTimeout(() => {
       refund.status = "processed";
@@ -793,23 +973,33 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
       const created = user(Math.max(...users.map((u) => u.id)) + 1, values.username!, values.first_name!, values.last_name ?? "", values.role!, 0);
       Object.assign(created, { email: values.email, last_login: null, password_changed_at: null, sessions: [] });
       users.push(created);
+      audit(me, "invited", "user", fullName(created), null, { role: created.role, email: created.email });
       events.push({ id: `admin-${created.id}`, kind: "admin", title: "Admin added", body: `${fullName(created)} was added as ${created.role}.`, href: "/admins", created_at: stamp(), read: false });
-      return json({ ...toAdmin(created), message: `Invitation sent to ${created.email}.` }, 201);
+      const preview_url = issueSetupLink(created, INVITE_HOURS);
+      return json({ ...toAdmin(created), message: `Invitation sent to ${created.email}.`, preview_url }, 201);
     }
     const list = users.filter((u) => eq(query.role, u.role) && eq(query.is_active, u.is_active) && matches(query.search, u.username, u.email, u.first_name, u.last_name));
     return json(paginate(list.map(toAdmin), query));
   }
-  if ((m = p.match(/^admin\/users\/(\d+)\/(activate\/|deactivate\/|password-reset\/)?$/))) {
+  if ((m = p.match(/^admin\/users\/(\d+)\/(activate\/|deactivate\/|password-reset\/|resend-invite\/)?$/))) {
     const target = users.find((u) => u.id === Number(m![1]));
     if (!target) return fail(404, "Not found.");
     const action = m[2];
     if (action === "password-reset/") {
       if (!target.is_active) return fail(400, "Activate this account before sending a reset link.");
-      return ok(`A password reset link was sent to ${target.email}. It expires in 1 hour.`);
+      const preview_url = issueSetupLink(target, RESET_HOURS);
+      return ok(`A password reset link was sent to ${target.email}. It expires in 1 hour.`, { preview_url });
+    }
+    if (action === "resend-invite/") {
+      if (!target.is_active) return fail(400, "Activate this account before resending the invitation.");
+      if (target.password_changed_at) return fail(400, "They've already set a password. Send a password reset instead.");
+      const preview_url = issueSetupLink(target, INVITE_HOURS);
+      return ok(`A new invitation was sent to ${target.email}. The previous link no longer works.`, { preview_url });
     }
     if (action) {
       if (target.id === me.id) return fail(400, "You can't deactivate your own account.");
       target.is_active = action === "activate/";
+      audit(me, target.is_active ? "activated" : "deactivated", "user", fullName(target), { is_active: !target.is_active }, { is_active: target.is_active });
       if (!target.is_active) target.sessions = [];
       events.push({ id: `admin-${target.id}-${Date.now()}`, kind: "admin", title: target.is_active ? "Admin activated" : "Admin deactivated", body: `${fullName(target)}'s account was ${target.is_active ? "activated" : "deactivated"}.`, href: "/admins", created_at: stamp(), read: false });
       return ok(target.is_active ? `${fullName(target)} can sign in again.` : `${fullName(target)} has been signed out and can't sign in.`);
@@ -821,9 +1011,120 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
       if (values.email && !EMAIL.test(values.email)) errors.email = ["Enter a valid email address."];
       if (values.email && users.some((u) => u.email === values.email && u.id !== target.id)) errors.email = ["Someone already uses this email."];
       if (Object.keys(errors).length) return fail(400, "Check the form.", errors);
+      const [before, after] = diff(target as unknown as Values, values);
       for (const key of ["first_name", "last_name", "email", "role"] as const) if (values[key] !== undefined) Object.assign(target, { [key]: values[key] });
+      if (Object.keys(after).length) audit(me, "updated", "user", fullName(target), before, after);
     }
     return json(toAdmin(target));
+  }
+
+  // --- Website content ---------------------------------------------------------------
+  if ((m = p.match(/^admin\/content\/([a-z-]+)\/(?:(\d+)\/)?$/)) && CONTENT[m[1]]) {
+    const collection = CONTENT[m[1]];
+    const rows = collection.rows as unknown as Values[];
+    const kind = m[1] === "gallery" ? "gallery photo" : m[1] === "impact-stats" ? "impact stat" : m[1].replace(/s$/, "");
+    // Multipart bodies arrive as strings (and readBody turns "" into null); give fields the
+    // types Django's serializers would: booleans, numbers, and "" for blank text.
+    const readContent = () => {
+      const values = readBody(body);
+      if (typeof values.is_active === "string") values.is_active = values.is_active === "true";
+      if (typeof values.display_order === "string") values.display_order = Number(values.display_order);
+      for (const key of ["title", "caption", "subtitle", "description", "tagline", "icon", "bio", "linkedin", "category"]) if (values[key] === null) values[key] = "";
+      return values;
+    };
+    // The gallery's program is a SlugRelatedField: a program slug or null, and unknown slugs are a 400.
+    const badProgram = (values: Values) =>
+      m![1] === "gallery" && values.program != null && !programs.some((pr) => pr.slug === values.program)
+        ? fail(400, "Check the form.", { program: [`Object with slug=${values.program} does not exist.`] })
+        : null;
+    if (!m[2]) {
+      if (method === "POST") {
+        const values = readContent();
+        const errors = required(values, ...collection.required);
+        if (errors) return fail(400, "Check the form.", errors);
+        const invalid = badProgram(values);
+        if (invalid) return invalid;
+        const row = { ...values, id: Math.max(0, ...rows.map((r) => Number(r.id))) + 1, is_active: values.is_active ?? true, display_order: values.display_order ?? 0, uploaded_at: stamp(), updated_at: stamp() };
+        rows.push(row);
+        audit(me, m[1] === "gallery" ? "uploaded" : "created", kind, collection.name(row), null, values);
+        return json(row, 201);
+      }
+      // Meta.ordering on the Django models: display_order, then newest upload first.
+      const sorted = [...rows].sort((a, b) => Number(a.display_order ?? 0) - Number(b.display_order ?? 0) || String(b.uploaded_at ?? "").localeCompare(String(a.uploaded_at ?? "")));
+      if (m[1] !== "gallery") return json(sorted);
+      const list = sorted.filter((r) => eq(query.program__slug, r.program) && eq(query.is_active, r.is_active) && matches(query.search, String(r.title), String(r.caption)));
+      return json(paginate(list, { ...query, page: query.page ?? 1 }));
+    }
+    const index = rows.findIndex((r) => r.id === Number(m![2]));
+    if (index < 0) return fail(404, "Not found.");
+    if (method === "DELETE") {
+      const [removed] = rows.splice(index, 1);
+      audit(me, "deleted", kind, collection.name(removed), { id: removed.id }, null);
+      return new Response(null, { status: 204 });
+    }
+    if (method === "PATCH") {
+      const values = readContent();
+      const errors = required({ ...rows[index], ...values }, ...collection.required);
+      if (errors) return fail(400, "Check the form.", errors);
+      const invalid = badProgram(values);
+      if (invalid) return invalid;
+      const [before, after] = diff(rows[index], values);
+      Object.assign(rows[index], values, { updated_at: stamp() });
+      if (Object.keys(after).length) audit(me, "updated", kind, collection.name(rows[index]), before, after);
+    }
+    return json(rows[index]);
+  }
+
+  // --- Monthly donations -------------------------------------------------------------
+  if (p === "admin/subscriptions/") {
+    const list: Subscription[] = [...subscriptions.values()].map((s) => {
+      const first = payments.find((pay) => pay.subscription_id === s.id)!;
+      return {
+        id: s.id, donor_name: first.donor.full_name, donor_email: first.donor.email, campaign_name: first.cause.name, amount_inr: first.amount,
+        status: s.status as Subscription["status"], paid_cycles: s.paid_cycles, total_cycles: 0, razorpay_subscription_id: s.id,
+        created_at: s.started_at, cancelled_at: s.cancelled_at ?? null,
+      };
+    }).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const filtered = list.filter((s) => eq(query.status, s.status) && matches(query.search, s.donor_name, s.donor_email, s.razorpay_subscription_id));
+    return json(paginate(filtered, query));
+  }
+  if ((m = p.match(/^admin\/subscriptions\/([^/]+)\/cancel\/$/)) && method === "POST") {
+    const sub = [...subscriptions.values()].find((s) => s.id === m![1]);
+    if (!sub) return fail(404, "Not found.");
+    if (["cancelled", "completed"].includes(sub.status)) return fail(400, `Subscription is already ${sub.status}.`);
+    sub.status = "cancelled";
+    sub.cancelled_at = stamp();
+    const first = payments.find((pay) => pay.subscription_id === sub.id)!;
+    audit(me, "cancelled", "monthly donation", `${first.donor.full_name} · ${first.cause.name}`, { status: "active" }, { status: "cancelled" });
+    return ok("Subscription cancelled. Razorpay won't charge the donor again.");
+  }
+
+  // --- Reconciliation and logs ----------------------------------------------------------
+  if (p === "admin/reconciliation/") return json(paginate(reconciliationRuns.filter((r) => eq(query.status, r.status)), query));
+  if (p === "admin/reconciliation/run/" && method === "POST") {
+    const today = stamp().slice(0, 10);
+    const run = reconcile(today, `rec-today-${Date.now()}`);
+    const existing = reconciliationRuns.findIndex((r) => r.run_date === today);
+    if (existing >= 0) reconciliationRuns.splice(existing, 1);
+    reconciliationRuns.unshift(run);
+    return ok(run.status === "matched" ? "Today's totals match Razorpay." : "Today's totals don't match Razorpay. Check the unmatched payments.", { run });
+  }
+  if (p === "admin/notification-log/") {
+    const list = notificationLog.filter((n) => eq(query.channel, n.channel) && eq(query.status, n.status) && matches(query.search, n.recipient, n.template));
+    return json(paginate(list, query));
+  }
+  if ((m = p.match(/^admin\/notification-log\/([^/]+)\/retry\/$/)) && method === "POST") {
+    const entry = notificationLog.find((n) => n.id === m![1]);
+    if (!entry) return fail(404, "Not found.");
+    if (entry.status !== "failed") return fail(400, "Only failed messages can be retried.");
+    entry.status = "queued";
+    entry.error = "";
+    setTimeout(() => Object.assign(entry, { status: "sent", sent_at: stamp() }), 4000);
+    return ok(`Queued again for ${entry.recipient}.`);
+  }
+  if (p === "admin/audit-log/") {
+    const list = auditLog.filter((a) => eq(query.entity_type, a.entity_type) && eq(query.user, a.user_name) && matches(query.search, a.entity_label, a.action, a.user_name));
+    return json(paginate(list, query));
   }
 
   // --- Reports --------------------------------------------------------------------
@@ -847,7 +1148,9 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
       const errors = required({ ...foundation, ...values }, "name", "contact_email") ?? {};
       if (values.contact_email && !EMAIL.test(String(values.contact_email))) errors.contact_email = ["Enter a valid email address."];
       if (Object.keys(errors).length) return fail(400, "Check the form.", errors);
+      const [before, after] = diff(foundation as unknown as Values, values);
       foundation = { ...foundation, ...(values as Partial<FoundationSettings>), updated_at: stamp() };
+      if (Object.keys(after).length) audit(me, "updated", "settings", "Foundation details", before, after);
     }
     return json(foundation);
   }

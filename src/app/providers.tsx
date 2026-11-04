@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ApiError } from "@/lib/api/client";
 import { SessionProvider } from "@/lib/auth/session";
 
@@ -21,7 +22,9 @@ export function Providers({ children }: { children: ReactNode }) {
   );
   return (
     <QueryClientProvider client={client}>
-      <SessionProvider>{children}</SessionProvider>
+      <TooltipProvider delayDuration={300}>
+        <SessionProvider>{children}</SessionProvider>
+      </TooltipProvider>
       <Toaster position="bottom-right" duration={4000} richColors closeButton />
     </QueryClientProvider>
   );

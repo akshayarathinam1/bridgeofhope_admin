@@ -74,7 +74,7 @@ export default function DonationsPage() {
         eyebrow="Stewardship ledger · 80G receipts"
         title="Donations Management"
         description="Track, inspect and verify every contribution made through the Bridge of Hope website."
-        actions={can("donations.manage") && <Button variant="outline" onClick={exportCsv} disabled={exporting}>{exporting ? <Spinner /> : <Download />} Export CSV</Button>}
+        actions={can("donations.export") && <Button variant="outline" onClick={exportCsv} disabled={exporting}>{exporting ? <Spinner /> : <Download />} Export CSV</Button>}
       />
       <DonationStats />
 

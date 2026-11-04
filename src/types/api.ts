@@ -41,6 +41,18 @@ export interface ActionResult {
   message: string;
 }
 
+/** What a set-password link is for: accepting an invitation, or a reset sent by a Super Admin. */
+export interface PasswordSetupInfo {
+  purpose: "invite" | "reset";
+  email: string;
+  first_name: string;
+}
+
+/** Sample data mode only: the mock backend returns the link it would have emailed. */
+export interface MockEmailPreview {
+  preview_url?: string;
+}
+
 // ---------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------
@@ -252,4 +264,131 @@ export interface NotificationItem {
   href: string;
   created_at: string;
   read: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Website content (backend apps/content; edited by staff)
+// ---------------------------------------------------------------------------
+
+export interface Program {
+  id: number;
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  icon: string;
+  cover_image: string | null;
+  display_order: number;
+  is_active: boolean;
+}
+
+export interface GalleryImage {
+  id: number;
+  title: string;
+  caption: string;
+  image: string;
+  /** Program slug (the backend's SlugRelatedField), or null for photos not tied to one area. */
+  program: string | null;
+  category: string;
+  display_order: number;
+  is_active: boolean;
+  uploaded_at: string;
+}
+
+export interface HeroSection {
+  id: number;
+  title: string;
+  subtitle: string;
+  description: string;
+  cta_text: string;
+  cta_link: string;
+  background_image: string | null;
+  is_active: boolean;
+  updated_at: string;
+}
+
+export interface ImpactStat {
+  id: number;
+  label: string;
+  value: string;
+  icon: string;
+  display_order: number;
+  is_active: boolean;
+}
+
+export type AboutSectionType = "mission" | "vision" | "story" | "values";
+
+export interface AboutSection {
+  id: number;
+  section_type: AboutSectionType;
+  title: string;
+  content: string;
+  image: string | null;
+  updated_at: string;
+}
+
+export interface TeamMember {
+  id: number;
+  name: string;
+  role: string;
+  bio: string;
+  photo: string | null;
+  linkedin: string;
+  display_order: number;
+  is_active: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Super Admin: monthly donations, reconciliation, logs
+// ---------------------------------------------------------------------------
+
+export type SubscriptionStatus = "created" | "authenticated" | "active" | "paused" | "halted" | "cancelled" | "completed" | "expired";
+
+export interface Subscription {
+  id: string;
+  donor_name: string;
+  donor_email: string;
+  campaign_name: string;
+  amount_inr: number;
+  status: SubscriptionStatus;
+  paid_cycles: number;
+  /** 0 means until cancelled. */
+  total_cycles: number;
+  razorpay_subscription_id: string;
+  created_at: string;
+  cancelled_at: string | null;
+}
+
+export interface ReconciliationRun {
+  id: string;
+  run_date: string;
+  db_total_inr: number;
+  razorpay_total_inr: number;
+  difference_inr: number;
+  status: "matched" | "mismatch" | "failed";
+  /** Payments that only one side knows about, for a mismatch. */
+  unmatched: { razorpay_payment_id: string; amount_inr: number; side: "razorpay" | "database" }[];
+}
+
+export interface NotificationLogEntry {
+  id: string;
+  donation_id: string;
+  recipient: string;
+  channel: "email" | "whatsapp";
+  template: string;
+  status: "sent" | "failed" | "queued";
+  error: string;
+  sent_at: string | null;
+  created_at: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  user_name: string;
+  action: string;
+  entity_type: string;
+  entity_label: string;
+  old_value: Record<string, unknown> | null;
+  new_value: Record<string, unknown> | null;
+  created_at: string;
 }

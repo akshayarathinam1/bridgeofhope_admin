@@ -2,13 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronRight, KeyRound, Lock, Mail } from "lucide-react";
+import { KeyRound, Lock, Mail } from "lucide-react";
 import { AuthShowcase } from "@/components/auth/AuthShowcase";
+import { IconField, SubmitButton } from "@/components/auth/fields";
 import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
-import { Label } from "@/components/ui/label";
+import { InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
-import { Spinner } from "@/components/ui/spinner";
 import { loginWithPassword, resendCode, verifyCode, type PasswordStep } from "@/lib/api/endpoints/auth";
 import { MOCK_CODE } from "@/lib/api/mocks/two-factor";
 import { USE_MOCKS } from "@/lib/config";
@@ -105,7 +104,7 @@ export default function LoginPage() {
                 </IconField>
                 <div className="mt-2 flex justify-end">
                   <HelpPopover trigger="Forgot password?" title="Reset your password" className="text-navy">
-                    Ask a Super Admin to send you a reset link from Admin Management. The link works once and expires after an hour.
+                    Ask a Super Admin to send you a reset link from Users and roles. The link works once and expires after an hour.
                   </HelpPopover>
                 </div>
               </div>
@@ -119,7 +118,7 @@ export default function LoginPage() {
               <p className="pt-1 text-center text-[13px] text-navy">
                 Need access?{" "}
                 <HelpPopover trigger="Ask your super admin" title="Getting an account" className="text-orange">
-                  A Super Admin adds you from Admin Management. You&apos;ll get an email invitation to set your own password.
+                  A Super Admin adds you from Users and roles. You&apos;ll get an email invitation to set your own password.
                 </HelpPopover>
               </p>
             </form>
@@ -169,24 +168,6 @@ export default function LoginPage() {
   );
 }
 
-/** Label above an input group whose leading addon is a coloured icon tile. */
-function IconField({ id, label, icon, tone, trailing, children }: { id: string; label: string; icon: ReactNode; tone: "navy" | "orange"; trailing?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id} className="font-semibold">{label}</Label>
-      <InputGroup className="h-12 bg-page/60">
-        <InputGroupAddon className="pl-2">
-          <span className={cn("flex size-8 items-center justify-center rounded-md text-white [&>svg]:size-4", tone === "navy" ? "bg-navy" : "bg-orange")} aria-hidden>
-            {icon}
-          </span>
-        </InputGroupAddon>
-        {children}
-        {trailing && <InputGroupAddon align="inline-end">{trailing}</InputGroupAddon>}
-      </InputGroup>
-    </div>
-  );
-}
-
 /** Underlined text that opens a short explanation, for help that has no page of its own. */
 function HelpPopover({ trigger, title, className, children }: { trigger: string; title: string; className?: string; children: ReactNode }) {
   return (
@@ -203,21 +184,5 @@ function HelpPopover({ trigger, title, className, children }: { trigger: string;
         </PopoverHeader>
       </PopoverContent>
     </Popover>
-  );
-}
-
-function SubmitButton({ busy, children }: { busy: boolean; children: ReactNode }) {
-  return (
-    <Button
-      type="submit"
-      variant="navy"
-      size="lg"
-      disabled={busy}
-      className="group mt-1 h-12 w-full rounded-xl bg-linear-to-b from-navy to-navy-dark text-[15px] font-semibold shadow-lg shadow-navy/25 hover:shadow-navy/40 disabled:opacity-70"
-    >
-      {busy && <Spinner aria-hidden role={undefined} />}
-      {children}
-      {!busy && <ChevronRight className="transition-transform group-hover:translate-x-0.5" aria-hidden />}
-    </Button>
   );
 }

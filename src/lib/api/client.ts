@@ -1,4 +1,4 @@
-import { API_BASE_URL, USE_MOCKS } from "@/lib/config";
+import { API_BASE_URL, USE_MOCKS, isMocked } from "@/lib/config";
 import { mockFetch } from "@/lib/api/mocks/backend";
 
 const REFRESH_KEY = "boh_admin_refresh";
@@ -110,7 +110,7 @@ interface RequestOptions {
 }
 
 async function send(path: string, opts: RequestOptions, token: string | null): Promise<Response> {
-  if (USE_MOCKS) return mockFetch({ method: opts.method ?? "GET", path, query: opts.query, body: opts.body, token });
+  if (isMocked(path)) return mockFetch({ method: opts.method ?? "GET", path, query: opts.query, body: opts.body, token });
   const url = buildUrl(path, opts.query);
   const headers: Record<string, string> = { Accept: "application/json" };
   let body: BodyInit | undefined;
@@ -158,14 +158,29 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   return (await res.json()) as T;
 }
 
-/** Download a file response (CSV export, receipt PDF) via a temporary link. */
+/**
+ * Download a file response (CSV export, receipt PDF) via a temporary link. In production the
+ * backend answers receipt downloads with JSON `{url}` (a short-lived signed storage link) instead
+ * of the file, and 202 while the PDF is still being generated.
+ */
 export async function download(path: string, query?: Query, fallbackName = "download"): Promise<void> {
   const res = await request(path, { query });
+  const a = document.createElement("a");
+
+  if (res.headers.get("Content-Type")?.includes("application/json")) {
+    const data = (await res.json()) as { url?: string; message?: string };
+    if (res.status === 202 || !data.url) throw new ApiError(res.status, data.message ?? "The file isn't ready yet. Try again in a minute.");
+    a.href = data.url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.click();
+    return;
+  }
+
   const blob = await res.blob();
   const disposition = res.headers.get("Content-Disposition") ?? "";
   const match = disposition.match(/filename="?([^";]+)"?/);
   const href = URL.createObjectURL(blob);
-  const a = document.createElement("a");
   a.href = href;
   a.download = match?.[1] ?? fallbackName;
   a.click();

@@ -1,8 +1,9 @@
 "use client";
 
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
-import { KeyRound, Pencil, ShieldCheck, UserCog, UserPlus, type LucideIcon } from "lucide-react";
+import { KeyRound, Mail, Pencil, ShieldCheck, UserCog, UserPlus, type LucideIcon } from "lucide-react";
 import { useCallback, useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import { DataTable, Pagination } from "@/components/shared/data-table";
 import { DetailList } from "@/components/shared/detail";
 import { SearchInput } from "@/components/shared/filters";
@@ -24,14 +25,14 @@ import { confirmDiscard, useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { fieldErrors, useAction } from "@/lib/hooks";
 import { ROLES, ROLE_DESCRIPTION, ROLE_LABEL } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
-import type { AdminUser, Role } from "@/types/api";
+import type { AdminUser, MockEmailPreview, Role } from "@/types/api";
 
 const fullName = (u: AdminUser) => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username;
 
 /** Card details per role: icon, a short scope line, and the access it grants in a few words. */
 const ROLE_META: Record<Role, { icon: LucideIcon; scope: string; access: string }> = {
   superadmin: { icon: ShieldCheck, scope: "Root authority", access: "Unrestricted" },
-  admin: { icon: UserCog, scope: "Operations", access: "Donations, enquiries & reports" },
+  admin: { icon: UserCog, scope: "Website", access: "Content, contact messages & donation totals" },
 };
 
 const STATUS_FILTERS = [
@@ -74,7 +75,7 @@ export default function AdminsPage() {
     <>
       <PageHeader
         eyebrow="Governance & security"
-        title="Admin Management"
+        title="Users and roles"
         description="Who can sign in to this dashboard, what role each person holds, and whether their account is active."
         actions={<Button onClick={() => setEditing("new")}><UserPlus /> Add administrator</Button>}
       />
@@ -245,11 +246,23 @@ function AccountStatus({ admin }: { admin: AdminUser }) {
   return <ToneBadge tone="success">Active</ToneBadge>;
 }
 
+/** Sample data mode sends no email, so offer the link the email would have carried. */
+function offerPreviewLink({ preview_url }: MockEmailPreview) {
+  if (!preview_url) return;
+  toast.info("Sample data mode: no email was sent.", {
+    description: "Open the link the email would have contained.",
+    action: { label: "Open link", onClick: () => window.open(preview_url, "_blank", "noopener") },
+    duration: 15_000,
+  });
+}
+
 function AdminPanel({ admin, isSelf, onEdit, onClose }: { admin: AdminUser; isSelf: boolean; onEdit: () => void; onClose: () => void }) {
-  const [confirm, setConfirm] = useState<"status" | "reset" | null>(null);
+  const [confirm, setConfirm] = useState<"status" | "reset" | "invite" | null>(null);
   const setActive = useAction(() => adminsApi.setActive(admin.id, !admin.is_active), { invalidate: [["admins"], ["notifications"]], success: (r) => r.message });
   const reset = useAction(() => adminsApi.sendPasswordReset(admin.id), { success: (r) => r.message });
+  const resendInvite = useAction(() => adminsApi.resendInvite(admin.id), { success: (r) => r.message });
   const done = () => setConfirm(null);
+  const pending = invitePending(admin);
 
   return (
     <DetailSheet
@@ -264,7 +277,11 @@ function AdminPanel({ admin, isSelf, onEdit, onClose }: { admin: AdminUser; isSe
               {admin.is_active ? "Deactivate" : "Activate"}
             </Button>
           )}
-          {admin.is_active && <Button variant="outline" onClick={() => setConfirm("reset")}><KeyRound /> Send password reset</Button>}
+          {pending ? (
+            <Button variant="outline" onClick={() => setConfirm("invite")}><Mail /> Resend invitation</Button>
+          ) : (
+            admin.is_active && <Button variant="outline" onClick={() => setConfirm("reset")}><KeyRound /> Send password reset</Button>
+          )}
           <Button onClick={onEdit}>Edit details</Button>
         </>
       }
@@ -281,6 +298,11 @@ function AdminPanel({ admin, isSelf, onEdit, onClose }: { admin: AdminUser; isSe
             { label: "Last sign-in", value: admin.last_login ? timeAgo(admin.last_login) : "Never signed in" },
           ]}
         />
+        {pending && (
+          <p className="rounded-control bg-orange-soft px-3 py-2 text-[13px] leading-relaxed text-orange-dark">
+            {admin.first_name || admin.username} hasn&apos;t accepted their invitation yet. Invitation links expire after 3 days; resend one if it was lost or has expired.
+          </p>
+        )}
         {isSelf && <p className="text-[13px] text-muted-foreground">This is your account. Another Super Admin has to change your role or deactivate it.</p>}
       </div>
 
@@ -301,8 +323,18 @@ function AdminPanel({ admin, isSelf, onEdit, onClose }: { admin: AdminUser; isSe
         confirmLabel="Send link"
         loading={reset.isPending}
         onClose={done}
-        onConfirm={() => reset.mutate(undefined, { onSuccess: done })}
+        onConfirm={() => reset.mutate(undefined, { onSuccess: (r) => { done(); offerPreviewLink(r); } })}
         message={`We'll email ${admin.email} a link to choose a new password. It works once and expires after an hour. Their current password keeps working until they use it.`}
+      />
+      <ConfirmDialog
+        open={confirm === "invite"}
+        title="Resend the invitation?"
+        danger={false}
+        confirmLabel="Resend invitation"
+        loading={resendInvite.isPending}
+        onClose={done}
+        onConfirm={() => resendInvite.mutate(undefined, { onSuccess: (r) => { done(); offerPreviewLink(r); } })}
+        message={`We'll email ${admin.email} a new link to set their password. It expires after 3 days, and any earlier invitation link stops working.`}
       />
     </DetailSheet>
   );
@@ -341,7 +373,13 @@ function AdminForm({ admin, isSelf, onClose }: { admin: AdminUser | null; isSelf
     if (!EMAIL.test(form.email)) next.email = "Enter a valid email address.";
     setErrors(next);
     if (Object.keys(next).length) return;
-    save.mutate(undefined, { onSuccess: onClose, onError: (err) => setErrors(fieldErrors(err)) });
+    save.mutate(undefined, {
+      onSuccess: (r) => {
+        onClose();
+        if (!admin) offerPreviewLink(r as MockEmailPreview);
+      },
+      onError: (err) => setErrors(fieldErrors(err)),
+    });
   }
 
   return (

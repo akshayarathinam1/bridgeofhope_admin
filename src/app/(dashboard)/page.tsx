@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ArrowUpRight, HandHeart, Mail, Receipt, RefreshCw, Repeat, UsersRound } from "lucide-react";
+import { ArrowRight, ArrowUpRight, FileText, HandHeart, Images, LayoutGrid, Mail, Receipt, RefreshCw, Repeat, UsersRound } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { DataTable } from "@/components/shared/data-table";
 import { DonorCell } from "@/components/shared/detail";
@@ -15,7 +15,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { fetchDashboard, fetchTrend, reportsApi } from "@/lib/api/endpoints/admin";
+import { contentApi, fetchDashboard, fetchTrend, reportsApi } from "@/lib/api/endpoints/admin";
 import { useSession } from "@/lib/auth/session";
 import { cn } from "@/lib/utils";
 import { RANGE_LABEL, formatDate, formatINR, formatINRCompact, formatNumber, presetRange, timeAgo, type RangePreset } from "@/lib/format";
@@ -28,18 +28,20 @@ export default function DashboardPage() {
   const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: fetchDashboard });
   const d = dashboard.data;
   const showEnquiries = can("enquiries.manage");
+  // Donor names are Super Admin only; staff get a website card in that slot instead.
+  const showDonors = can("donations.view");
   const refreshing = dashboard.isFetching && !!d;
 
   function refresh() {
-    for (const key of ["dashboard", "trend", "report"]) qc.invalidateQueries({ queryKey: [key] });
+    for (const key of ["dashboard", "trend", "report", "content"]) qc.invalidateQueries({ queryKey: [key] });
   }
 
   return (
     <>
       <PageHeader
         eyebrow={formatDate(new Date().toISOString(), "EEEE, d MMMM yyyy")}
-        title="Dashboard overview"
-        description={`Welcome back${user?.first_name ? `, ${user.first_name}` : ""}. Here's how donations and enquiries are doing.`}
+        title="Overview"
+        description={`Welcome back${user?.first_name ? `, ${user.first_name}` : ""}. ${showDonors ? "Here's how donations and enquiries are doing." : "Here's how the foundation is doing and what's waiting on the website."}`}
         actions={
           <>
             {can("reports.view") && (
@@ -63,46 +65,52 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <div className={cn("mt-6 grid gap-6", can("reports.view") && "xl:grid-cols-3")}>
-        <DonationOverview className={can("reports.view") ? "xl:col-span-2" : ""} />
-        {can("reports.view") && <CauseAllocation />}
-      </div>
+      {can("overview.totals") && (
+        <div className="mt-6 grid gap-6 xl:grid-cols-3">
+          <DonationOverview className="xl:col-span-2" />
+          <CauseAllocation />
+        </div>
+      )}
 
       <div className={cn("mt-6 grid gap-6", showEnquiries && "xl:grid-cols-3")}>
-        <Card className={showEnquiries ? "xl:col-span-2" : ""}>
-          <CardHeader>
-            <CardTitle>Recent donations</CardTitle>
-            <CardDescription>The latest gifts made on the website.</CardDescription>
-            <CardAction><ViewAll href="/donations" /></CardAction>
-          </CardHeader>
-          <DataTable
-            rows={d?.recent_donations}
-            loading={!d}
-            rowKey={(r) => r.id}
-            onRowClick={(r) => router.push(`/donations?open=${r.id}`)}
-            rowLabel={(r) => `Open donation from ${r.donor_name}`}
-            empty={{ title: "No donations yet", description: "Donations made on the website will appear here." }}
-            columns={[
-              { header: "Donor", primary: true, cell: (r) => <DonorCell name={r.donor_name} anonymous={r.is_anonymous} monthly={r.frequency === "monthly"} /> },
-              { header: "Amount", align: "right", primary: true, cell: (r) => <span className="font-semibold">{formatINR(r.amount_inr)}</span> },
-              { header: "Cause", cell: (r) => <span className="rounded-md bg-page px-2 py-1 text-xs font-medium text-navy">{r.campaign_name}</span> },
-              { header: "Date", cell: (r) => <span className="text-muted-foreground">{formatDate(r.paid_at ?? r.created_at)}</span> },
-              { header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
-            ]}
-          />
-        </Card>
+        {showDonors ? (
+          <Card className={showEnquiries ? "xl:col-span-2" : ""}>
+            <CardHeader>
+              <CardTitle>Recent donations</CardTitle>
+              <CardDescription>The latest gifts made on the website.</CardDescription>
+              <CardAction><ViewAll href="/donations" /></CardAction>
+            </CardHeader>
+            <DataTable
+              rows={d?.recent_donations}
+              loading={!d}
+              rowKey={(r) => r.id}
+              onRowClick={(r) => router.push(`/donations?open=${r.id}`)}
+              rowLabel={(r) => `Open donation from ${r.donor_name}`}
+              empty={{ title: "No donations yet", description: "Donations made on the website will appear here." }}
+              columns={[
+                { header: "Donor", primary: true, cell: (r) => <DonorCell name={r.donor_name} anonymous={r.is_anonymous} monthly={r.frequency === "monthly"} /> },
+                { header: "Amount", align: "right", primary: true, cell: (r) => <span className="font-semibold">{formatINR(r.amount_inr)}</span> },
+                { header: "Cause", cell: (r) => <span className="rounded-md bg-page px-2 py-1 text-xs font-medium text-navy">{r.campaign_name}</span> },
+                { header: "Date", cell: (r) => <span className="text-muted-foreground">{formatDate(r.paid_at ?? r.created_at)}</span> },
+                { header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
+              ]}
+            />
+          </Card>
+        ) : (
+          can("content.manage") && <WebsiteCard className={showEnquiries ? "xl:col-span-2" : ""} />
+        )}
 
         {showEnquiries && (
           <Card>
             <CardHeader>
-              <CardTitle>Website enquiries</CardTitle>
+              <CardTitle>Contact messages</CardTitle>
               <CardDescription>Newest messages from the contact form.</CardDescription>
               <CardAction><ViewAll href="/enquiries" /></CardAction>
             </CardHeader>
             {!d ? (
               <LoadingState />
             ) : d.recent_enquiries.length === 0 ? (
-              <EmptyState icon={<Mail className="size-6" />} title="No enquiries yet" description="Messages from the website contact form will appear here." />
+              <EmptyState icon={<Mail className="size-6" />} title="No messages yet" description="Messages from the website contact form will appear here." />
             ) : (
               <ul className="space-y-2.5 px-5 pb-5 sm:px-6">
                 {d.recent_enquiries.map((e) => (
@@ -123,6 +131,39 @@ export default function DashboardPage() {
         )}
       </div>
     </>
+  );
+}
+
+/** Staff's view of the public site: what's live, and shortcuts to each editor. */
+function WebsiteCard({ className }: { className?: string }) {
+  const programs = useQuery({ queryKey: ["content", "programs"], queryFn: contentApi.programs.list });
+  const shown = { is_active: "true", page: 1 };
+  const hiddenQ = { is_active: "false", page: 1 };
+  const photos = useQuery({ queryKey: ["content", "gallery", shown], queryFn: () => contentApi.gallery.list(shown) });
+  const hidden = useQuery({ queryKey: ["content", "gallery", hiddenQ], queryFn: () => contentApi.gallery.list(hiddenQ) });
+  const live = programs.data?.filter((p) => p.is_active).length;
+  const tiles = [
+    { href: "/programs", icon: LayoutGrid, label: "Programs live", value: programs.data && `${live} of ${programs.data.length}` },
+    { href: "/gallery", icon: Images, label: "Photos on the site", value: photos.data?.count, note: hidden.data?.count ? `${hidden.data.count} hidden` : undefined },
+    { href: "/site-text", icon: FileText, label: "Home & About text", value: "Edit", note: "Hero, impact numbers, team" },
+  ];
+  return (
+    <Card className={className}>
+      <CardHeader>
+        <CardTitle>Website</CardTitle>
+        <CardDescription>What visitors see on the public site, and where to change it.</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3 sm:grid-cols-3">
+        {tiles.map((t) => (
+          <Link key={t.href} href={t.href} className="rounded-control bg-page/70 p-4 transition-colors hover:bg-page">
+            <t.icon className="size-5 text-orange" aria-hidden />
+            <span className="mt-3 block text-[13px] text-muted-foreground">{t.label}</span>
+            <span className="mt-0.5 block text-xl font-semibold tabular-nums text-navy">{t.value ?? <Skeleton className="h-7 w-16" />}</span>
+            {t.note && <span className="mt-1 block text-xs text-grey">{t.note}</span>}
+          </Link>
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 

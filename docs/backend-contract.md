@@ -14,7 +14,7 @@ Client code: `src/lib/api/endpoints/`. Types: `src/types/api.ts`.
 
 | § | Area | State today |
 |---|---|---|
-| 1 | Roles and permissions | **Change**: only staff/superuser flags exist |
+| 1 | Roles and permissions | Done: capability table enforced by `HasCapability` |
 | 2 | Dashboard | **Change** shape; **new** trend endpoint |
 | 3 | Donations and receipts | Exists; **change** fields, masking, export permission |
 | 4 | Transactions and refunds | **New**; current refund view must change |
@@ -24,8 +24,12 @@ Client code: `src/lib/api/endpoints/`. Types: `src/types/api.ts`.
 | 8 | Foundation settings | **New** |
 | 9 | Profile, sessions, notification preferences | **New** (change-password exists) |
 | 10 | Notifications feed | **New** |
-| 11 | Audit trail | **New** (write-only for now) |
+| 11 | Audit trail | **New**; now has a read endpoint (§16) |
 | 12 | Email sign-in and emailed codes | **Change**: sign in by email; the code goes by email, not SMS |
+| 13 | Website content | Exists (`admin/content/*`, `content.manage`) |
+| 14 | Monthly donations | Exists (`subscriptions.manage`, Super Admin only) |
+| 15 | Reconciliation | **New** |
+| 16 | Notification log and audit log | **New** |
 
 ---
 
@@ -36,24 +40,45 @@ model): `superadmin | admin`. `is_superuser` users map to `superadmin`, other `i
 to `admin`. `UserProfileSerializer.role` returns it; `DashboardTokenObtainPairSerializer` lets
 both sign in and refuses everyone else.
 
-| Capability | Super Admin | Admin |
+Staff (`admin`) run the **website**: content, contact messages, and donation **totals** with no
+donor names. Super Admins also run **money and governance**.
+
+| Capability | Super Admin | Staff |
 |---|:-:|:-:|
-| `donations.view` (list, detail, receipt PDF, dashboard) | ✓ | ✓ |
-| `donations.manage` (resend receipt, export CSV) | ✓ | ✓ |
-| `transactions.view` | ✓ | ✓ |
-| `transactions.refund` | ✓ | |
+| `overview.totals` (dashboard KPIs, trend, cause split; no names) | ✓ | ✓ |
+| `content.manage` (programs, gallery, hero, impact stats, about, team) | ✓ | ✓ |
 | `enquiries.manage` | ✓ | ✓ |
-| `reports.view` (incl. exports) | ✓ | ✓ |
+| `donations.view` (list, detail, donors, receipts; anything with donor PII) | ✓ | |
+| `donations.manage` (resend receipt) | ✓ | |
+| `donations.export` (donation and donor CSVs) | ✓ | |
+| `subscriptions.manage` (monthly donations list, cancel) | ✓ | |
+| `transactions.view` | ✓ | |
+| `transactions.refund` | ✓ | |
+| `reconciliation.view` | ✓ | |
+| `reports.view` (incl. exports) | ✓ | |
+| `campaigns.manage` (create, edit, delete campaigns; staff can still read their totals) | ✓ | |
 | `admins.manage` | ✓ | |
 | `settings.foundation` | ✓ | |
+| `logs.view` (notification log, audit log) | ✓ | |
 
-The same table lives in `src/lib/permissions.ts`. Enforce it server-side with one permission
-class, e.g. `HasCapability("transactions.refund")`, on every view below; the frontend hiding a
-button is not protection. Return `403` with the envelope when a capability is missing.
+**Done in the backend.** The table is `CAPABILITIES` in `apps/accounts/permissions.py`, and
+every `apps/admin_api` view uses `HasCapability("<capability>")` (campaigns:
+`HasCapability("overview.totals", write="campaigns.manage")`). Unknown capability names raise
+at import. A missing capability is a `403` with `message: "SuperAdmin access required."` for
+staff, `"Admin access required."` for other signed-in users, and `401` when signed out.
+`DashboardStatsView` returns `recent_donations: []` unless the user has `donations.view`.
+`apps/admin_api/tests.py` covers both roles against every endpoint.
+
+Still to do when those endpoints are built: give them the capability in the table above.
+`GET /admin/reports/cause/` (not its export) needs `overview.totals`, because the overview's
+cause split uses it; every other report needs `reports.view`.
+
+The same table lives in `src/lib/permissions.ts`; keep the two in step. The frontend hiding a
+button is not protection, the backend check is.
 
 ## 2. Dashboard
 
-### `GET /admin/dashboard/` (`donations.view`)
+### `GET /admin/dashboard/` (`overview.totals`; `recent_donations` needs `donations.view`) — done
 
 ```json
 {
@@ -72,7 +97,7 @@ button is not protection. Return `403` with the envelope when a capability is mi
 - `donors.this_month` / `last_month`: donors whose **first** successful donation fell in that month.
 - `active_monthly.value`: subscriptions with status `active`; the monthly figures count subscriptions started in that month.
 
-### `GET /admin/dashboard/trend/?from_date=YYYY-MM-DD&to_date=YYYY-MM-DD` (`donations.view`)
+### `GET /admin/dashboard/trend/?from_date=YYYY-MM-DD&to_date=YYYY-MM-DD` (`overview.totals`) — done
 
 One row per calendar month in the range, months with nothing included as zero:
 
@@ -118,7 +143,11 @@ Existing: `GET /admin/donations/`, `GET /admin/donations/<uuid>/`, `GET /admin/d
 
 Return `pan_masked`, never the full PAN. `subscription` and `receipt` may be `null`.
 
-**Permissions**: export and resend need `donations.manage` (export is `IsSuperAdmin` today).
+**Permissions**: export needs `donations.export`, resend needs `donations.manage` (§1).
+
+**Done**: list/detail fields, anonymous masking and search, `pan_masked`, `transaction` (its `id`
+is the donation UUID). Receipt downloads return the PDF in development and `{url}` in production;
+`download()` in `src/lib/api/client.ts` handles both.
 
 ## 4. Transactions and refunds (new)
 
@@ -184,6 +213,8 @@ amount_paise, reason, status, requested_by FK user, requested_at, processed_at)`
 
 Existing `AdminInquiryViewSet` at `/admin/inquiries/` (`enquiries.manage`).
 
+**Done** (statuses migrated, delete allowed).
+
 - Statuses become `new | in_progress | resolved`. Migrate `responded` and `closed` to `resolved`.
 - Allow `DELETE /admin/inquiries/<id>/` (add `"delete"` to `http_method_names`) → 204.
 - Filters used: `status`, `search` (name, email, subject, organisation), `page`.
@@ -199,6 +230,25 @@ Existing `/admin/users/` views (`admins.manage`).
   `PasswordResetTokenGenerator`). Respond with the user plus `"message": "Invitation sent to …"`.
 - **New** `POST /admin/users/<id>/password-reset/` emails a reset link (expires in 1 hour) →
   `{success, message}`. Refuse for inactive users. The admin never sees or sets the password.
+- **New** `POST /admin/users/<id>/resend-invite/` emails a fresh invitation link → `{success, message}`.
+  400 for inactive users and for users who already have a usable password ("send a password
+  reset instead"). Issuing a new link must invalidate the previous one.
+- **Links.** Invitation and reset emails both link to the dashboard at
+  `<FRONTEND_URL>/set-password?uid=<uidb64>&token=<token>`. Invitation links expire after
+  **72 hours** and reset links after **1 hour**, so use two token generators (or one with a
+  per-purpose timeout); `PASSWORD_RESET_TIMEOUT` alone can't express both. Tokens are single-use:
+  Django's generator already invalidates them once the password changes.
+
+### Set-password links (new, AllowAny, throttled)
+
+- `POST /auth/password-setup/check/` `{ "uid", "token" }` →
+  `{ "purpose": "invite" | "reset", "email", "first_name" }`. `purpose` is `invite` when the user
+  has no usable password yet. 400 `{detail: "This link has expired or has already been used."}`
+  for a bad, expired or used token, or an inactive user.
+- `POST /auth/password-setup/` `{ "uid", "token", "new_password" }` → `{success, message}`. Run
+  `validate_password` and return failures as `errors.new_password`. On success set the password
+  and blacklist the user's outstanding refresh tokens. Same 400 as above for a bad link.
+- Tokens travel in the request body, not the query string, to keep them out of access logs.
 - **PATCH** `{first_name, last_name, email, role}`; usernames are read-only. Refuse changing
   your own role (400).
 - **Deactivate** must also blacklist the user's outstanding refresh tokens (simplejwt
@@ -288,8 +338,8 @@ other secrets from this or any settings endpoint.
 Record who did what for: refunds requested and confirmed, receipt resends, exports, admin
 created / edited / role changed / activated / deactivated / reset link sent, enquiry status
 changes and deletions, and foundation settings changes. Store actor, action, object type and ID,
-changed fields (old → new), IP and time. There is no page for it in the dashboard yet; it is
-for accountability and can be read in Django admin.
+changed fields (old → new), IP and time. Also record website content created / updated / deleted. The dashboard's Audit log page
+reads it through §16.
 
 ## 12. Email sign-in and emailed codes
 
@@ -309,3 +359,43 @@ compared case-insensitively.
   emailing a fresh code.
 - Changing a user's email (profile or admin PATCH) changes how they sign in; reject an email
   another account already uses.
+
+## 13. Website content (exists, `content.manage`)
+
+The dashboard uses the existing `ContentViewSet` routes as they are: `admin/content/programs/`,
+`gallery/` (paginated; filter `program__slug`, `is_active`), `hero/`, `impact-stats/`, `about/`,
+`team/`. Lists are ordered by `display_order` (gallery: then newest first). Create and update
+accept JSON, or multipart when an image is attached (`cover_image`, `image`, `background_image`,
+`photo`). A gallery photo's `program` is the program **slug** (the existing `SlugRelatedField`),
+sent as `""` for a general photo; the dashboard also sets `category` to the same slug.
+Photos are JPG, PNG or WebP up to **10 MB**: make sure the web server's request limit
+(nginx `client_max_body_size`, default 1 MB) allows that, or uploads fail with a 413.
+Programs are edited, not created or deleted, because campaigns hang off them.
+
+## 14. Monthly donations (`subscriptions.manage`)
+
+`GET /admin/subscriptions/` (exists; filter `status`, `search`) and
+`POST /admin/subscriptions/<uuid>/cancel/` (exists), both `subscriptions.manage` (§1).
+
+## 15. Reconciliation (new, `reconciliation.view`)
+
+New model `ReconciliationRun(run_date unique, db_total_paise, razorpay_total_paise,
+difference_paise, status: matched|mismatch|failed, unmatched jsonb)` and a nightly task that
+compares the day's captured donations with Razorpay's settlement/payments report.
+
+- `GET /admin/reconciliation/` (filter `status`) →
+  `{id, run_date, db_total_inr, razorpay_total_inr, difference_inr, status, unmatched: [{razorpay_payment_id, amount_inr, side: "razorpay"|"database"}]}`,
+  newest first.
+- `POST /admin/reconciliation/run/` runs today's check now →
+  `{success, message, run}`. Replaces today's row if one exists.
+
+## 16. Notification log and audit log (new, `logs.view`)
+
+- New model `NotificationLog(donation, recipient, channel: email|whatsapp, template, status:
+  queued|sent|failed, error, sent_at, created_at)`, written by the receipt and WhatsApp tasks.
+  `GET /admin/notification-log/` (filter `channel`, `status`, `search`) and
+  `POST /admin/notification-log/<id>/retry/` (failed only; re-queues the task) → `{success, message}`.
+- `GET /admin/audit-log/` (filter `entity_type`, `user`, `search`) →
+  `{id, user_name, action, entity_type, entity_label, old_value, new_value, created_at}`,
+  newest first. Read-only: no update or delete routes.
+

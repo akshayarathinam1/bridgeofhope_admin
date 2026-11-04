@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Fragment, Suspense, useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bell, LayoutGrid, LogOut, Menu, Settings, WifiOff, X } from "lucide-react";
+import { Bell, LogOut, Settings, WifiOff } from "lucide-react";
+import { CommandMenu } from "@/components/layout/CommandMenu";
 import { UnsavedChangesGuard } from "@/components/layout/UnsavedChangesGuard";
 import { LoadingState } from "@/components/shared/page";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -19,6 +21,24 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
 import { enquiriesApi, notificationsApi } from "@/lib/api/endpoints/admin";
 import { useSession } from "@/lib/auth/session";
 import { USE_MOCKS } from "@/lib/config";
@@ -29,13 +49,18 @@ import { ROLE_LABEL } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
 const NEW_ENQUIRIES = { status: "new", page: 1, search: "" };
+const APP_NAME = "Bridge of Hope Admin";
+
+/** The sidebar's open/collapsed choice, saved by SidebarProvider in the `sidebar_state` cookie. */
+const sidebarWasOpen = () => !/(?:^|;\s*)sidebar_state=false/.test(document.cookie);
 
 export function Shell({ children }: { children: ReactNode }) {
   const { status, user, role, can, signOut } = useSession();
   const router = useRouter();
   const pathname = usePathname();
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const online = useOnline();
+  // Read once on the client: the shell only renders after the session check, never on the server.
+  const [defaultOpen] = useState(() => (typeof document === "undefined" ? true : sidebarWasOpen()));
   // Same key as the enquiries page's "New" tab, so the badge updates with it.
   const newEnquiries = useQuery({
     queryKey: ["enquiries", NEW_ENQUIRIES],
@@ -62,147 +87,190 @@ export function Shell({ children }: { children: ReactNode }) {
   const counts: Record<string, number | undefined> = { "/enquiries": newEnquiries.data?.count };
 
   return (
-    <div key="shell" className="min-h-screen md:pl-64">
-      {drawerOpen && <div className="fixed inset-0 z-40 bg-navy/40 md:hidden" onClick={() => setDrawerOpen(false)} aria-hidden />}
-
-      <aside
-        aria-label="Main navigation"
-        className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-navy text-white transition-transform md:translate-x-0",
-          drawerOpen ? "translate-x-0" : "-translate-x-full",
-        )}
-      >
-        {/* The logo's navy lettering needs a white ground. */}
-        <div className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-5">
+    <SidebarProvider key="shell" defaultOpen={defaultOpen}>
+      <Sidebar collapsible="icon" className="border-r-0">
+        <SidebarHeader className="px-3 pt-4 pb-2 group-data-[collapsible=icon]:px-2">
+          {/* The logo's navy lettering needs a white ground. */}
           <Link
             href="/"
-            onClick={() => setDrawerOpen(false)}
             aria-label="Bridge of Hope Foundation, dashboard home"
-            className="flex min-w-0 flex-1 items-center justify-center rounded-panel bg-white px-4 py-3 shadow-lg shadow-black/10"
+            className="flex items-center justify-center rounded-panel bg-white px-4 py-3 shadow-lg shadow-black/10 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:rounded-md group-data-[collapsible=icon]:p-1"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="" className="h-11 w-auto" />
+            <img src="/logo.png" alt="" className="h-11 w-auto group-data-[collapsible=icon]:hidden" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icon.png" alt="" className="hidden size-6 object-contain group-data-[collapsible=icon]:block" />
           </Link>
-          <Button variant="ghost" size="icon" aria-label="Close menu" onClick={() => setDrawerOpen(false)} className="text-white/70 hover:bg-white/10 hover:text-white md:hidden">
-            <X className="size-5" />
-          </Button>
-        </div>
+        </SidebarHeader>
 
-        <nav className="flex-1 overflow-y-auto px-3 pb-3">
+        <SidebarContent>
           {NAV_GROUPS.map((group) => {
             const groupItems = items.filter((item) => item.group === group);
             if (!groupItems.length) return null;
             return (
-              <div key={group} className="mt-6">
-                <p className="mb-2 px-3 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-white/40">{group}</p>
-                <div className="space-y-0.5">
-                  {groupItems.map((item) => (
-                    <NavLink key={item.href} item={item} count={counts[item.href]} active={current?.href === item.href} onNavigate={() => setDrawerOpen(false)} />
-                  ))}
-                </div>
-              </div>
+              <SidebarGroup key={group}>
+                <SidebarGroupLabel className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-white/40">{group}</SidebarGroupLabel>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {groupItems.map((item) => (
+                      <NavLink key={item.href} item={item} count={counts[item.href]} active={current?.href === item.href} />
+                    ))}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
             );
           })}
-        </nav>
+        </SidebarContent>
 
-        <div className="p-3">
-          <div className="flex items-center gap-3 rounded-panel bg-white/[0.06] p-2.5">
-            <Avatar aria-hidden className="size-9 after:hidden">
+        <SidebarFooter className="p-3 group-data-[collapsible=icon]:p-2">
+          <div className="flex items-center gap-3 rounded-panel bg-white/[0.06] p-2.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0">
+            <Avatar aria-hidden className="size-9 after:hidden group-data-[collapsible=icon]:size-8">
               <AvatarFallback className="bg-orange text-xs font-semibold text-white">{initials}</AvatarFallback>
             </Avatar>
-            <span className="min-w-0 flex-1 leading-tight">
+            <span className="min-w-0 flex-1 leading-tight text-white group-data-[collapsible=icon]:hidden">
               <span className="block truncate text-sm font-medium">{name}</span>
               <span className="block truncate text-xs text-white/55">{ROLE_LABEL[role]}</span>
             </span>
-            <Button variant="ghost" size="icon" onClick={signOut} aria-label="Log out" title="Log out" className="text-white/60 hover:bg-white/10 hover:text-white">
+            <Button variant="ghost" size="icon" onClick={signOut} aria-label="Log out" title="Log out" className="text-white/60 hover:bg-white/10 hover:text-white group-data-[collapsible=icon]:hidden">
               <LogOut aria-hidden />
             </Button>
           </div>
-        </div>
-      </aside>
+        </SidebarFooter>
+        <SidebarRail />
+      </Sidebar>
 
-      <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b bg-card/85 px-4 backdrop-blur sm:px-6 lg:px-8">
-        <Button variant="ghost" size="icon" aria-label="Open menu" onClick={() => setDrawerOpen(true)} className="-ml-1 md:hidden">
-          <Menu className="size-5" />
-        </Button>
-        <p className="flex min-w-0 flex-1 items-center gap-2 truncate text-sm text-muted-foreground">
-          <LayoutGrid className="hidden size-4 text-grey sm:block" aria-hidden />
-          <span className="hidden sm:inline">Portal</span>
-          <span className="hidden text-grey/60 sm:inline" aria-hidden>/</span>
-          <span className="font-medium text-navy">{current?.label ?? "Dashboard"}</span>
-        </p>
-        {USE_MOCKS && (
-          <span title="Every number on these pages comes from sample data in the browser, not the foundation's database." className="hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
-            <span className="size-1.5 rounded-full bg-orange" aria-hidden /> Sample data
-          </span>
+      <SidebarInset className="min-w-0 bg-page">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b bg-card/85 px-4 backdrop-blur sm:px-6 lg:px-8">
+          <SidebarTrigger aria-label="Toggle menu (Ctrl+B)" title="Toggle menu (Ctrl+B)" className="-ml-1 size-9" />
+          <Separator orientation="vertical" className="hidden h-6! sm:block" />
+          <Suspense fallback={<span className="flex-1 text-sm font-medium text-navy">{current?.label}</span>}>
+            <PageTrail item={current} />
+          </Suspense>
+          <CommandMenu />
+          {USE_MOCKS && (
+            <span title="Every number on these pages comes from sample data in the browser, not the foundation's database." className="hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium text-muted-foreground xl:inline-flex">
+              <span className="size-1.5 rounded-full bg-orange" aria-hidden /> Sample data
+            </span>
+          )}
+          <Notifications />
+          <Separator orientation="vertical" className="hidden h-8! sm:block" />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" aria-label="Account menu" className="flex items-center gap-2.5 rounded-control p-1 outline-none hover:bg-page focus-visible:ring-3 focus-visible:ring-ring/50">
+                <Avatar aria-hidden className="after:hidden">
+                  <AvatarFallback className="bg-navy text-xs font-semibold text-white">{initials}</AvatarFallback>
+                </Avatar>
+                <span className="hidden text-left leading-tight lg:block">
+                  <span className="block text-sm font-medium text-navy">{name}</span>
+                  <span className="block text-xs text-muted-foreground">{ROLE_LABEL[role]}</span>
+                </span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuLabel className="font-normal">
+                <p className="font-medium text-navy">{name}</p>
+                <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <Link href="/settings">
+                  <Settings className="text-grey" aria-hidden /> Profile settings
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={signOut}>
+                <LogOut className="text-grey" aria-hidden /> Log out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </header>
+
+        {!online && (
+          <p role="status" className="sticky top-16 z-20 flex items-center justify-center gap-2 bg-pending-soft px-4 py-2 text-[13px] font-medium text-pending">
+            <WifiOff className="size-4" aria-hidden /> You&apos;re offline. Changes won&apos;t save until the connection is back.
+          </p>
         )}
-        <Notifications />
-        <Separator orientation="vertical" className="hidden h-8! sm:block" />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" aria-label="Account menu" className="flex items-center gap-2.5 rounded-control p-1 outline-none hover:bg-page focus-visible:ring-3 focus-visible:ring-ring/50">
-              <Avatar aria-hidden className="after:hidden">
-                <AvatarFallback className="bg-navy text-xs font-semibold text-white">{initials}</AvatarFallback>
-              </Avatar>
-              <span className="hidden text-left leading-tight lg:block">
-                <span className="block text-sm font-medium text-navy">{name}</span>
-                <span className="block text-xs text-muted-foreground">{ROLE_LABEL[role]}</span>
-              </span>
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-60">
-            <DropdownMenuLabel className="font-normal">
-              <p className="font-medium text-navy">{name}</p>
-              <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem asChild>
-              <Link href="/settings">
-                <Settings className="text-grey" aria-hidden /> Profile settings
-              </Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={signOut}>
-              <LogOut className="text-grey" aria-hidden /> Log out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </header>
+        <UnsavedChangesGuard />
 
-      {!online && (
-        <p role="status" className="sticky top-16 z-20 flex items-center justify-center gap-2 bg-pending-soft px-4 py-2 text-[13px] font-medium text-pending">
-          <WifiOff className="size-4" aria-hidden /> You&apos;re offline. Changes won&apos;t save until the connection is back.
-        </p>
-      )}
-      <UnsavedChangesGuard />
-
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-        <Suspense fallback={<LoadingState />}>{children}</Suspense>
-      </main>
-    </div>
+        <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <Suspense fallback={<LoadingState />}>{children}</Suspense>
+        </main>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }
 
-function NavLink({ item, active, count, onNavigate }: { item: NavItem; active: boolean; count?: number; onNavigate: () => void }) {
+/**
+ * Breadcrumb in the top bar and the browser tab title: the module, then the open record (?open=)
+ * when there is one. Separate from Shell because reading the URL needs a Suspense boundary.
+ */
+function PageTrail({ item }: { item: NavItem | undefined }) {
+  const open = useSearchParams().get("open");
+  const label = item?.label ?? "Dashboard";
+  const record = open && item?.record ? item.record(open) : null;
+
+  useEffect(() => {
+    const title = [record, label, APP_NAME].filter(Boolean).join(" · ");
+    const apply = () => {
+      if (document.title !== title) document.title = title;
+    };
+    apply();
+    // Next writes the root layout's title back on every navigation; put ours back when it does.
+    const observer = new MutationObserver(apply);
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [record, label]);
+
+  const crumbs: { label: string; href?: string }[] = [
+    ...(item && item.href !== "/" ? [{ label: "Dashboard", href: "/" }] : []),
+    { label, href: record ? item?.href : undefined },
+    ...(record ? [{ label: record }] : []),
+  ];
+
   return (
-    <Link
-      href={item.href}
-      onClick={onNavigate}
-      aria-current={active ? "page" : undefined}
-      className={cn(
-        "relative flex h-10 items-center gap-3 rounded-control px-3 text-sm transition-colors",
-        active ? "bg-white/10 font-medium text-white" : "text-white/65 hover:bg-white/[0.06] hover:text-white",
-      )}
-    >
-      {active && <span className="absolute inset-y-2 left-0 w-[3px] rounded-r bg-orange" aria-hidden />}
-      <item.icon className={cn("size-[18px] shrink-0", active && "text-orange")} aria-hidden />
-      <span className="flex-1">{item.label}</span>
+    <Breadcrumb className="min-w-0 flex-1">
+      <BreadcrumbList className="flex-nowrap text-sm">
+        {crumbs.map((crumb, i) => (
+          <Fragment key={crumb.label}>
+            {i > 0 && <BreadcrumbSeparator className={cn(i < crumbs.length - 1 && "hidden sm:list-item")} />}
+            <BreadcrumbItem className={cn("min-w-0", i < crumbs.length - 1 && "hidden sm:inline-flex")}>
+              {crumb.href ? (
+                <BreadcrumbLink asChild>
+                  <Link href={crumb.href}>{crumb.label}</Link>
+                </BreadcrumbLink>
+              ) : (
+                <BreadcrumbPage className="truncate font-medium text-navy">{crumb.label}</BreadcrumbPage>
+              )}
+            </BreadcrumbItem>
+          </Fragment>
+        ))}
+      </BreadcrumbList>
+    </Breadcrumb>
+  );
+}
+
+function NavLink({ item, active, count }: { item: NavItem; active: boolean; count?: number }) {
+  const { isMobile, setOpenMobile } = useSidebar();
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        asChild
+        isActive={active}
+        tooltip={item.label}
+        className="relative h-10 text-[14px] data-active:font-medium data-active:[&_svg]:text-orange"
+      >
+        <Link href={item.href} onClick={() => isMobile && setOpenMobile(false)} aria-current={active ? "page" : undefined}>
+          {active && <span className="absolute inset-y-2 left-0 w-[3px] rounded-r bg-orange group-data-[collapsible=icon]:hidden" aria-hidden />}
+          <item.icon className="size-[18px]!" aria-hidden />
+          <span>{item.label}</span>
+        </Link>
+      </SidebarMenuButton>
       {!!count && (
-        <span className="rounded-full bg-orange px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-white">
+        <SidebarMenuBadge className="top-2.5 rounded-full bg-orange text-[10.5px] font-semibold text-white peer-hover/menu-button:text-white">
           {count > 99 ? "99+" : count}
           <span className="sr-only"> new</span>
-        </span>
+        </SidebarMenuBadge>
       )}
-    </Link>
+    </SidebarMenuItem>
   );
 }
 

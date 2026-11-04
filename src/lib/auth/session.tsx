@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { refreshAccess, tokens } from "@/lib/api/client";
+import { setMockRole } from "@/lib/api/mocks/backend";
 import { fetchMe, logout as apiLogout } from "@/lib/api/endpoints/auth";
 import { can, type Capability } from "@/lib/permissions";
 import type { Role, UserProfile } from "@/types/api";
@@ -59,6 +60,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Session>(() => {
     const role = user && user.role !== "user" ? user.role : null;
+    setMockRole(role);
     return { status, user, role, can: (capability) => can(role, capability), signIn, signOut };
   }, [status, user, signIn, signOut]);
 

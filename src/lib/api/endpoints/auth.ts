@@ -1,7 +1,7 @@
 import { api, tokens } from "@/lib/api/client";
 import { USE_MOCKS } from "@/lib/config";
 import { mock2fa } from "@/lib/api/mocks/two-factor";
-import type { ActionResult, LoginResponse, MfaChallenge, NotificationPrefs, SessionInfo, UserProfile } from "@/types/api";
+import type { ActionResult, LoginResponse, MfaChallenge, NotificationPrefs, PasswordSetupInfo, SessionInfo, UserProfile } from "@/types/api";
 
 /** Step 1 result: either a 2FA challenge to complete, or (backend without 2FA) a finished login. */
 export type PasswordStep =
@@ -59,6 +59,14 @@ export const updateProfile = (values: Pick<UserProfile, "first_name" | "last_nam
 
 export const changePassword = (old_password: string, new_password: string) =>
   api<ActionResult>("auth/change-password/", { method: "PUT", body: { old_password, new_password } });
+
+/** The emailed invitation / reset link (?uid=…&token=…). Tokens go in the body so they stay out of server logs. */
+export const passwordSetupApi = {
+  check: (uid: string, token: string) =>
+    api<PasswordSetupInfo>("auth/password-setup/check/", { method: "POST", body: { uid, token }, auth: false }),
+  complete: (uid: string, token: string, new_password: string) =>
+    api<ActionResult>("auth/password-setup/", { method: "POST", body: { uid, token, new_password }, auth: false }),
+};
 
 export const sessionsApi = {
   list: () => api<SessionInfo[]>("auth/sessions/"),

@@ -1,9 +1,26 @@
-import { ArrowLeftRight, BarChart3, HandHeart, LayoutDashboard, Mail, Settings, UsersRound, type LucideIcon } from "lucide-react";
+import {
+  ArrowLeftRight,
+  BarChart3,
+  BellRing,
+  FileText,
+  HandHeart,
+  Images,
+  LayoutDashboard,
+  LayoutGrid,
+  Mail,
+  Repeat,
+  Scale,
+  ScrollText,
+  Settings,
+  UsersRound,
+  type LucideIcon,
+} from "lucide-react";
+import { shortId } from "@/lib/format";
 import { can, type Capability } from "@/lib/permissions";
 import type { Role } from "@/types/api";
 
 /** Sidebar sections, in display order. */
-export const NAV_GROUPS = ["Overview", "Management & Finance", "System"] as const;
+export const NAV_GROUPS = ["Overview", "Website", "Finance", "Governance"] as const;
 export type NavGroup = (typeof NAV_GROUPS)[number];
 
 export interface NavItem {
@@ -13,17 +30,30 @@ export interface NavItem {
   group: NavGroup;
   /** Needed to see the item and open the route; none means every role. */
   capability?: Capability;
+  /** How a record opened with ?open=<id> is named in the breadcrumb and tab title. */
+  record?: (id: string) => string;
 }
 
-/** The seven modules. Single source for the sidebar, page titles and route access. */
+/** Single source for the sidebar, page titles and route access. */
 export const NAV: NavItem[] = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard, group: "Overview" },
-  { href: "/admins", label: "Admin Management", icon: UsersRound, group: "Management & Finance", capability: "admins.manage" },
-  { href: "/donations", label: "Donations", icon: HandHeart, group: "Management & Finance", capability: "donations.view" },
-  { href: "/transactions", label: "Transactions", icon: ArrowLeftRight, group: "Management & Finance", capability: "transactions.view" },
-  { href: "/enquiries", label: "Contact Enquiries", icon: Mail, group: "Management & Finance", capability: "enquiries.manage" },
-  { href: "/reports", label: "Reports", icon: BarChart3, group: "System", capability: "reports.view" },
-  { href: "/settings", label: "Settings", icon: Settings, group: "System" },
+  { href: "/", label: "Overview", icon: LayoutDashboard, group: "Overview" },
+
+  { href: "/programs", label: "Programs", icon: LayoutGrid, group: "Website", capability: "content.manage" },
+  { href: "/gallery", label: "Gallery", icon: Images, group: "Website", capability: "content.manage" },
+  { href: "/site-text", label: "Site text", icon: FileText, group: "Website", capability: "content.manage" },
+  { href: "/enquiries", label: "Contact messages", icon: Mail, group: "Website", capability: "enquiries.manage", record: (id) => `Message #${id}` },
+
+  { href: "/donations", label: "Donations", icon: HandHeart, group: "Finance", capability: "donations.view", record: (id) => `Donation #${shortId(id)}` },
+  { href: "/subscriptions", label: "Monthly donations", icon: Repeat, group: "Finance", capability: "subscriptions.manage" },
+  { href: "/transactions", label: "Transactions", icon: ArrowLeftRight, group: "Finance", capability: "transactions.view", record: (id) => `Transaction ${id}` },
+  { href: "/reconciliation", label: "Reconciliation", icon: Scale, group: "Finance", capability: "reconciliation.view" },
+  { href: "/reports", label: "Reports", icon: BarChart3, group: "Finance", capability: "reports.view" },
+
+  { href: "/notifications-log", label: "Notifications log", icon: BellRing, group: "Governance", capability: "logs.view" },
+  { href: "/audit-log", label: "Audit log", icon: ScrollText, group: "Governance", capability: "logs.view" },
+  { href: "/admins", label: "Users and roles", icon: UsersRound, group: "Governance", capability: "admins.manage" },
+  // Everyone: their own profile, password and sessions. The Foundation tab inside is Super Admin only.
+  { href: "/settings", label: "Settings", icon: Settings, group: "Governance" },
 ];
 
 export const navFor = (role: Role) => NAV.filter((item) => !item.capability || can(role, item.capability));
