@@ -3,6 +3,7 @@
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { Pencil, ShieldCheck, UserCog, UserPlus, type LucideIcon } from "lucide-react";
 import { useCallback, useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import { DataTable, Pagination } from "@/components/shared/data-table";
 import { DetailList } from "@/components/shared/detail";
 import { SearchInput } from "@/components/shared/filters";
@@ -324,7 +325,11 @@ function AdminForm({ admin, isSelf, onClose }: { admin: AdminUser | null; isSelf
   const close = () => confirmDiscard(dirty, onClose);
   const save = useAction(
     () => (admin ? adminsApi.update(admin.id, { first_name: form.first_name, last_name: form.last_name, email: form.email, role: form.role }) : adminsApi.create(form)),
-    { invalidate: [["admins"], ["notifications"]], success: (r) => ("message" in r && typeof r.message === "string" ? r.message : "Details saved.") },
+    {
+      invalidate: [["admins"], ["notifications"]],
+      // A failed welcome email gets its own lasting warning (below) instead of a success toast.
+      success: (r) => ("welcome_email_sent" in r && !r.welcome_email_sent ? "" : "message" in r && typeof r.message === "string" ? r.message : "Details saved."),
+    },
   );
 
   function onSubmit(e: FormEvent) {
@@ -336,7 +341,10 @@ function AdminForm({ admin, isSelf, onClose }: { admin: AdminUser | null; isSelf
     setErrors(next);
     if (Object.keys(next).length) return;
     save.mutate(undefined, {
-      onSuccess: () => onClose(),
+      onSuccess: (r) => {
+        if ("welcome_email_sent" in r && !r.welcome_email_sent && "message" in r) toast.warning(String(r.message), { duration: Infinity });
+        onClose();
+      },
       onError: (err) => setErrors(fieldErrors(err)),
     });
   }
@@ -360,7 +368,7 @@ function AdminForm({ admin, isSelf, onClose }: { admin: AdminUser | null; isSelf
           <FormField label="Username" required={!admin} error={errors.username} hint={admin ? "Usernames can't be changed." : "Shown in the dashboard. It can't be changed later."}>
             <Input value={form.username} disabled={!!admin} onChange={(e) => set("username", e.target.value.trim())} autoComplete="off" placeholder="e.g. priya.s" />
           </FormField>
-          <FormField label="Email" required error={errors.email} hint={admin ? "Used to sign in, along with the emailed code." : "They'll sign in with this email and a 6-digit code we send to it."}>
+          <FormField label="Email" required error={errors.email} hint={admin ? "Used to sign in, along with the emailed code." : "We'll email them a welcome message with sign-in steps. They sign in with this email and a 6-digit code."}>
             <Input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} autoComplete="off" placeholder="name@bridgeofhope.org" />
           </FormField>
           <FormField label="Role" required error={errors.role} hint={isSelf ? "You can't change your own role." : ROLE_DESCRIPTION[form.role]}>

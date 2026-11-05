@@ -7,7 +7,9 @@ import type {
   AboutSection,
   AdminUser,
   AuditLogEntry,
+  CauseAllocation,
   DashboardStats,
+  OverviewStats,
   GalleryImage,
   HeroSection,
   ImpactStat,
@@ -488,15 +490,6 @@ function dashboard(me: MockUser): DashboardStats {
       refunded_amount: refundedAll,
       pending_refund_amount: pendingRefundAmt,
     },
-    overview: (() => {
-      const children = impactStats.filter((s) => s.is_active && /child/i.test(s.label)).sort((a, b) => a.display_order - b.display_order)[0];
-      const yearAgo = now - 365 * 24 * HOUR;
-      return {
-        total_children: children ? { value: children.value, label: children.label } : null,
-        staff_members: users.filter((u) => u.is_active && u.role === "admin").length,
-        active_donors: new Set(captured.filter((p) => p.paid_at && new Date(p.paid_at).getTime() >= yearAgo).map((p) => p.donor.id)).size,
-      };
-    })(),
     alerts: dashboardAlerts(me, failed),
     activity: dashboardActivity(me, captured, failed),
     // Staff see totals only: no donor names leave the server for them.
@@ -504,6 +497,37 @@ function dashboard(me: MockUser): DashboardStats {
     recent_enquiries: can(me.role, "enquiries.manage") ? enquiries.slice(0, 3) : [],
     // Superadmin sees recent transactions on the dashboard
     recent_transactions: can(me.role, "transactions.view") ? payments.slice(0, 8).map(transactionItem) : [],
+  };
+}
+
+// Mirrors DashboardOverviewStatsView in the backend's admin_api/views.py.
+function overviewStats(): OverviewStats {
+  const captured = payments.filter(isCaptured);
+  const children = impactStats.filter((s) => s.is_active && /child/i.test(s.label)).sort((a, b) => a.display_order - b.display_order)[0];
+  const yearAgo = now - 365 * 24 * HOUR;
+  return {
+    total_children: children ? { value: children.value, label: children.label } : null,
+    staff_members: users.filter((u) => u.is_active && u.role === "admin").length,
+    active_donors: new Set(captured.filter((p) => p.paid_at && new Date(p.paid_at).getTime() >= yearAgo).map((p) => p.donor.id)).size,
+    donations_inr: kpi((inMonth) => captured.filter((p) => inMonth(p.paid_at)).reduce((s, p) => s + p.amount - processedRefunds(p), 0)),
+    successful_donations: kpi((inMonth) => captured.filter((p) => inMonth(p.paid_at)).length),
+  };
+}
+
+// Mirrors DashboardCauseAllocationView in the backend's admin_api/views.py.
+function causeAllocation(from: string, to: string): CauseAllocation {
+  const captured = payments.filter((p) => isCaptured(p) && inRange(p.paid_at, from, to));
+  const rows = CAUSES.map((c) => {
+    const list = captured.filter((p) => p.cause.slug === c.slug);
+    const gross = list.reduce((s, p) => s + p.amount, 0);
+    return { slug: c.slug, name: c.name, donations: list.length, donors: new Set(list.map((p) => p.donor.id)).size, gross_inr: gross, net_inr: gross - list.reduce((s, p) => s + processedRefunds(p), 0) };
+  });
+  const total = rows.reduce((s, r) => s + r.net_inr, 0);
+  return {
+    from_date: from,
+    to_date: to,
+    total_inr: total,
+    causes: rows.map((r) => ({ ...r, share: total ? Math.round((r.net_inr * 1000) / total) / 10 : 0 })).sort((a, b) => b.net_inr - a.net_inr),
   };
 }
 
@@ -873,6 +897,15 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
 
   // --- Dashboard -------------------------------------------------------------
   if (p === "admin/dashboard/") return json(dashboard(me));
+  if (p === "admin/dashboard/stats/") return json(overviewStats());
+  if (p === "admin/dashboard/causes/") {
+    const today = new Date();
+    const fyStart = `${today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1}-04-01`;
+    const from = String(query.from_date || fyStart);
+    const to = String(query.to_date || today.toISOString().slice(0, 10));
+    if (from > to) return fail(400, "from_date must be on or before to_date.");
+    return json(causeAllocation(from, to));
+  }
   if (p === "admin/dashboard/trend/") {
     const from = String(query.from_date ?? "");
     const to = String(query.to_date ?? "");
@@ -999,7 +1032,7 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
       users.push(created);
       audit(me, "invited", "user", fullName(created), null, { role: created.role, email: created.email });
       events.push({ id: `admin-${created.id}`, kind: "admin", title: "Admin added", body: `${fullName(created)} was added as ${created.role}.`, href: "/admins", created_at: stamp(), read: false });
-      return json({ ...toAdmin(created), message: `${fullName(created)} can now sign in with ${created.email} and an emailed code.` }, 201);
+      return json({ ...toAdmin(created), welcome_email_sent: true, message: `${fullName(created)} was added. A welcome email with sign-in steps was sent to ${created.email}.` }, 201);
     }
     const list = users.filter((u) => eq(query.role, u.role) && eq(query.is_active, u.is_active) && matches(query.search, u.username, u.email, u.first_name, u.last_name));
     return json(paginate(list.map(toAdmin), query));

@@ -4,7 +4,9 @@ import type {
   ActionResult,
   AdminUser,
   AuditLogEntry,
+  CauseAllocation,
   DashboardStats,
+  OverviewStats,
   GalleryImage,
   HeroSection,
   ImpactStat,
@@ -34,6 +36,13 @@ export const fetchDashboard = () => api<DashboardStats>("admin/dashboard/");
 /** Net donations per month in the range, for the overview chart. */
 export const fetchTrend = (from_date: string, to_date: string) =>
   api<TrendPoint[]>("admin/dashboard/trend/", { query: { from_date, to_date } });
+
+/** Super Admin overview cards: children, staff, active donors, all-time donations. */
+export const fetchOverviewStats = () => api<OverviewStats>("admin/dashboard/stats/");
+
+/** Net donations per cause; the backend defaults to this financial year when dates are omitted. */
+export const fetchCauseAllocation = (from_date?: string, to_date?: string) =>
+  api<CauseAllocation>("admin/dashboard/causes/", { query: { from_date, to_date } });
 
 // ---------------------------------------------------------------------------
 // Donations and receipts
@@ -92,7 +101,9 @@ export interface AdminInput {
 export const adminsApi = {
   list: (query: Query) => api<Paginated<AdminUser>>("admin/users/", { query }),
   /** No password to set: the new admin signs in with their email and an emailed code. */
-  create: (values: AdminInput) => api<AdminUser & { message: string }>("admin/users/", { method: "POST", body: values }),
+  /** The backend emails the new admin their sign-in steps (Resend); `welcome_email_sent` says whether it went. */
+  create: (values: AdminInput) =>
+    api<AdminUser & { message: string; welcome_email_sent: boolean }>("admin/users/", { method: "POST", body: values }),
   update: (id: number, values: Partial<AdminInput>) => api<AdminUser>(`admin/users/${id}/`, { method: "PATCH", body: values }),
   setActive: (id: number, active: boolean) =>
     api<ActionResult>(`admin/users/${id}/${active ? "activate" : "deactivate"}/`, { method: "POST" }),

@@ -105,6 +105,42 @@ One row per calendar month in the range, months with nothing included as zero:
 [ { "month": "2026-06", "label": "Jun 2026", "total_inr": 36500, "count": 15 } ]
 ```
 
+### `GET /admin/dashboard/stats/` (`overview.totals`) — done
+
+The Super Admin overview cards. Totals only, no donor names.
+
+```json
+{
+  "total_children": { "value": "400+", "label": "Children in school" },
+  "staff_members": 4,
+  "active_donors": 128,
+  "donations_inr": { "value": 1175000, "this_month": 500, "last_month": 100500 },
+  "successful_donations": { "value": 226, "this_month": 1, "last_month": 15 }
+}
+```
+
+- `total_children`: the first active homepage impact stat whose label mentions "child"; `null` when none.
+- `staff_members`: active Staff accounts (Super Admins and deactivated accounts excluded).
+- `active_donors`: distinct donors with a successful donation in the last 365 days.
+- `donations_inr`: net of refunds, by `paid_at`, like the `/admin/dashboard/` KPI.
+
+### `GET /admin/dashboard/causes/?from_date=YYYY-MM-DD&to_date=YYYY-MM-DD` (`overview.totals`) — done
+
+Net donations per cause (campaign). Dates default to this financial year (1 April to today);
+reversed or malformed dates → 400. Every active campaign is listed (zero when nothing came in),
+plus any inactive one that received money in the range. Sorted by `net_inr`, largest first;
+`share` is the percent of `total_inr`, one decimal.
+
+```json
+{
+  "from_date": "2026-04-01", "to_date": "2026-11-05", "total_inr": 150000,
+  "causes": [
+    { "slug": "education", "name": "Education", "donations": 42, "donors": 30,
+      "gross_inr": 101000, "net_inr": 100000, "share": 66.7 }
+  ]
+}
+```
+
 ## 3. Donations and receipts
 
 Existing: `GET /admin/donations/`, `GET /admin/donations/<uuid>/`, `GET /admin/donations/export/`,
@@ -225,30 +261,17 @@ Existing `AdminInquiryViewSet` at `/admin/inquiries/` (`enquiries.manage`).
 Existing `/admin/users/` views (`admins.manage`).
 
 - `role` accepts the two roles (§1). Filters `role`, `is_active=true|false`, `search`.
-- **Create** takes `{first_name, last_name, username, email, role}` and **no password**. Create
-  the user with an unusable password and email a single-use set-password link (Django's
-  `PasswordResetTokenGenerator`). Respond with the user plus `"message": "Invitation sent to …"`.
-- **New** `POST /admin/users/<id>/password-reset/` emails a reset link (expires in 1 hour) →
-  `{success, message}`. Refuse for inactive users. The admin never sees or sets the password.
-- **New** `POST /admin/users/<id>/resend-invite/` emails a fresh invitation link → `{success, message}`.
-  400 for inactive users and for users who already have a usable password ("send a password
-  reset instead"). Issuing a new link must invalidate the previous one.
-- **Links.** Invitation and reset emails both link to the dashboard at
-  `<FRONTEND_URL>/set-password?uid=<uidb64>&token=<token>`. Invitation links expire after
-  **72 hours** and reset links after **1 hour**, so use two token generators (or one with a
-  per-purpose timeout); `PASSWORD_RESET_TIMEOUT` alone can't express both. Tokens are single-use:
-  Django's generator already invalidates them once the password changes.
-
-### Set-password links (new, AllowAny, throttled)
-
-- `POST /auth/password-setup/check/` `{ "uid", "token" }` →
-  `{ "purpose": "invite" | "reset", "email", "first_name" }`. `purpose` is `invite` when the user
-  has no usable password yet. 400 `{detail: "This link has expired or has already been used."}`
-  for a bad, expired or used token, or an inactive user.
-- `POST /auth/password-setup/` `{ "uid", "token", "new_password" }` → `{success, message}`. Run
-  `validate_password` and return failures as `errors.new_password`. On success set the password
-  and blacklist the user's outstanding refresh tokens. Same 400 as above for a bad link.
-- Tokens travel in the request body, not the query string, to keep them out of access logs.
+- **Create** (done) takes `{first_name, last_name, username, email, role}` and **no password**
+  (sign-in is by emailed code, §12). The user gets an unusable password. `email` must be unique
+  case-insensitively → 400 `errors.email`.
+- **Welcome email** (done, `apps/accounts/welcome.py`): straight after create, the new user is
+  emailed through Resend (tag `category=dashboard_welcome`). The email says who added them, their
+  role and what it covers, and how to sign in: open `<ADMIN_URL>/login`, enter this email, then
+  enter the 6-digit code. It's sent inside the request, so it arrives in seconds. If Resend refuses
+  it, the user is still created. Response: the user plus `"welcome_email_sent": true|false` and a
+  `message`, e.g. "Priya S was added. A welcome email with sign-in steps was sent to …", or a
+  message saying the email couldn't be sent, with the sign-in URL to pass on.
+- **Activate / deactivate** (done): `POST` (or `PATCH`) `/admin/users/<id>/activate/` and `/deactivate/`.
 - **PATCH** `{first_name, last_name, email, role}`; usernames are read-only. Refuse changing
   your own role (400).
 - **Deactivate** must also blacklist the user's outstanding refresh tokens (simplejwt

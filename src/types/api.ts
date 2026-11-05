@@ -83,15 +83,6 @@ export interface DashboardStats {
     /** All transaction attempts count — Superadmin dashboard */
     total_transactions?: Kpi;
   };
-  /** Super Admin overview cards. */
-  overview?: {
-    /** The homepage impact counter about children, e.g. {value: "400+", label: "Children in school"}; null when there isn't one. */
-    total_children: { value: string; label: string } | null;
-    /** Active Staff (admin role) accounts. */
-    staff_members: number;
-    /** Unique donors with a successful donation in the last 12 months. */
-    active_donors: number;
-  };
   /** Things to act on, most urgent first; empty when all is well. */
   alerts?: DashboardAlert[];
   /** Latest donations, failed payments and enquiries, newest first. */
@@ -115,6 +106,37 @@ export interface TrendPoint {
   label: string;
   total_inr: number;
   count: number;
+}
+
+/** GET admin/dashboard/stats/ — the Super Admin overview cards. Totals only, no donor names. */
+export interface OverviewStats {
+  /** The homepage impact counter about children, e.g. {value: "400+", label: "Children in school"}; null when there isn't one. */
+  total_children: { value: string; label: string } | null;
+  /** Active Staff (admin role) accounts. */
+  staff_members: number;
+  /** Unique donors with a successful donation in the last 12 months. */
+  active_donors: number;
+  /** Net of refunds, all time, with this and last month. */
+  donations_inr: Kpi;
+  successful_donations: Kpi;
+}
+
+/** GET admin/dashboard/causes/ — net donations per cause in a date range (default: this financial year). */
+export interface CauseAllocation {
+  from_date: string;
+  to_date: string;
+  total_inr: number;
+  /** Largest first. Every active cause is listed, zero when nothing came in. */
+  causes: {
+    slug: string;
+    name: string;
+    donations: number;
+    donors: number;
+    gross_inr: number;
+    net_inr: number;
+    /** Percent of total_inr, one decimal. */
+    share: number;
+  }[];
 }
 
 // ---------------------------------------------------------------------------

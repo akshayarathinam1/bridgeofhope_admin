@@ -30,7 +30,14 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { contentApi, fetchDashboard, fetchTrend, reportsApi, volunteersApi } from "@/lib/api/endpoints/admin";
+import {
+  contentApi,
+  fetchCauseAllocation,
+  fetchDashboard,
+  fetchOverviewStats,
+  fetchTrend,
+  volunteersApi,
+} from "@/lib/api/endpoints/admin";
 import { useSession } from "@/lib/auth/session";
 import { cn } from "@/lib/utils";
 import {
@@ -53,7 +60,10 @@ export default function DashboardPage() {
 
   const showDonors = can("donations.view");       // Superadmin
   const showVolunteers = can("volunteers.manage");  // Admin (Staff)
-  const refreshing = dashboard.isFetching && !!d;
+  // Superadmin overview cards: GET admin/dashboard/stats/
+  const stats = useQuery({ queryKey: ["dashboard", "stats"], queryFn: fetchOverviewStats, enabled: showDonors });
+  const st = stats.data;
+  const refreshing = (dashboard.isFetching && !!d) || (stats.isFetching && !!st);
 
   // Volunteer applications — fetched separately for the admin dashboard card
   const volunteers = useQuery({
@@ -63,7 +73,7 @@ export default function DashboardPage() {
   });
 
   function refresh() {
-    for (const key of ["dashboard", "trend", "report", "content", "volunteers"]) qc.invalidateQueries({ queryKey: [key] });
+    for (const key of ["dashboard", "trend", "causes", "content", "volunteers"]) qc.invalidateQueries({ queryKey: [key] });
   }
 
   return (
@@ -88,38 +98,40 @@ export default function DashboardPage() {
       {/* ── SUPERADMIN view: children, staff, donors, donations ───────────── */}
       {showDonors && (
         <>
-          {dashboard.error ? (
-            <Card><ErrorState error={dashboard.error} onRetry={() => dashboard.refetch()} /></Card>
+          {stats.error ? (
+            <Card><ErrorState error={stats.error} onRetry={() => stats.refetch()} /></Card>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <SuperKpiCard
                 label="Total children"
                 icon={<Baby className="size-[18px]" />}
-                value={d?.overview ? (d.overview.total_children?.value ?? "—") : undefined}
-                sub={d?.overview?.total_children?.label ?? "No children figure recorded"}
+                value={st ? (st.total_children?.value ?? "—") : undefined}
+                sub={st?.total_children?.label ?? "No children figure recorded"}
               />
               <SuperKpiCard
                 label="Staff members"
                 icon={<UsersRound className="size-[18px]" />}
-                value={d?.overview?.staff_members}
+                value={st?.staff_members}
                 sub="Active Staff accounts"
                 format={formatNumber}
               />
               <SuperKpiCard
                 label="Active donors"
                 icon={<HandHeart className="size-[18px]" />}
-                value={d?.overview?.active_donors}
+                value={st?.active_donors}
                 sub="Gave in the last 12 months"
                 format={formatNumber}
               />
               <SuperKpiCard
                 label="Total donations"
                 icon={<IndianRupee className="size-[18px]" />}
-                value={d?.kpis.donations_inr.value}
+                value={st?.donations_inr.value}
                 sub="Raised all time, after refunds"
-                footer={d && (
+                footer={st && (
                   <span className="text-xs text-muted-foreground">
-                    <span className="font-semibold text-navy">{formatNumber(d.kpis.successful_transactions.value)}</span> successful donations
+                    <span className="font-semibold text-navy">{formatNumber(st.successful_donations.value)}</span> successful donations
+                    <span className="mx-1.5 text-line">·</span>
+                    <span className="font-semibold text-navy">{formatINRCompact(st.donations_inr.this_month)}</span> this month
                   </span>
                 )}
                 format={formatINR}
@@ -493,11 +505,10 @@ const CAUSE_COLORS = ["bg-navy", "bg-orange", "bg-navy/60", "bg-orange/60", "bg-
 
 function CauseAllocation() {
   const fy = presetRange("fy");
-  const report = useQuery({ queryKey: ["report", { type: "cause", ...fy }], queryFn: () => reportsApi.get("cause", fy.from, fy.to) });
-  const rows = (report.data?.rows ?? [])
-    .map((r) => ({ name: String(r.cause), net: Number(r.net_inr) || 0 }))
-    .sort((a, b) => b.net - a.net);
-  const total = rows.reduce((s, r) => s + r.net, 0);
+  // GET admin/dashboard/causes/ — net per cause, sorted largest first, with each cause's share
+  const report = useQuery({ queryKey: ["causes", fy], queryFn: () => fetchCauseAllocation(fy.from, fy.to) });
+  const rows = (report.data?.causes ?? []).map((c) => ({ name: c.name, net: c.net_inr, pct: c.share, donations: c.donations }));
+  const total = report.data?.total_inr ?? 0;
 
   return (
     <Card>
@@ -522,26 +533,23 @@ function CauseAllocation() {
               </div>
             </div>
             <ul className="mt-5 space-y-4">
-              {rows.map((r, i) => {
-                const pct = (r.net / total) * 100;
-                return (
-                  <li key={r.name}>
-                    <div className="flex items-center justify-between gap-3 text-sm">
-                      <span className="flex items-center gap-2 text-navy">
-                        <span className={cn("size-2 rounded-full", CAUSE_COLORS[i % CAUSE_COLORS.length])} aria-hidden />
-                        {r.name}
-                      </span>
-                      <span className="tabular-nums">
-                        <span className="font-semibold text-navy">{pct.toFixed(0)}%</span>
-                        <span className="ml-1.5 text-xs text-muted-foreground">{formatINRCompact(r.net)}</span>
-                      </span>
-                    </div>
-                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-page" aria-hidden>
-                      <div className={cn("h-full rounded-full", CAUSE_COLORS[i % CAUSE_COLORS.length])} style={{ width: `${pct}%` }} />
-                    </div>
-                  </li>
-                );
-              })}
+              {rows.map((r, i) => (
+                <li key={r.name} title={`${formatINR(r.net)} from ${formatNumber(r.donations)} donation${r.donations === 1 ? "" : "s"}`}>
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <span className="flex items-center gap-2 text-navy">
+                      <span className={cn("size-2 rounded-full", CAUSE_COLORS[i % CAUSE_COLORS.length])} aria-hidden />
+                      {r.name}
+                    </span>
+                    <span className="tabular-nums">
+                      <span className="font-semibold text-navy">{r.pct.toFixed(0)}%</span>
+                      <span className="ml-1.5 text-xs text-muted-foreground">{formatINRCompact(r.net)}</span>
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-page" aria-hidden>
+                    <div className={cn("h-full rounded-full", CAUSE_COLORS[i % CAUSE_COLORS.length])} style={{ width: `${r.pct}%` }} />
+                  </div>
+                </li>
+              ))}
             </ul>
           </>
         )}
