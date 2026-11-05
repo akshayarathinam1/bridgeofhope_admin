@@ -105,8 +105,14 @@ export const adminsApi = {
   create: (values: AdminInput) =>
     api<AdminUser & { message: string; welcome_email_sent: boolean }>("admin/users/", { method: "POST", body: values }),
   update: (id: number, values: Partial<AdminInput>) => api<AdminUser>(`admin/users/${id}/`, { method: "PATCH", body: values }),
-  setActive: (id: number, active: boolean) =>
-    api<ActionResult>(`admin/users/${id}/${active ? "activate" : "deactivate"}/`, { method: "POST" }),
+  /** Email the welcome message with sign-in steps again. 400 if deactivated, 503 if the email fails. */
+  resendWelcome: (id: number) => api<ActionResult>(`admin/users/${id}/resend-welcome/`, { method: "POST" }),
+  /** With notify (default), the backend emails them that their access was turned off / back on. */
+  setActive: (id: number, active: boolean, notify = true) =>
+    api<ActionResult & { email_sent: boolean | null }>(`admin/users/${id}/${active ? "activate" : "deactivate"}/`, {
+      method: "POST",
+      body: { notify },
+    }),
 };
 
 // ---------------------------------------------------------------------------

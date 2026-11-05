@@ -271,7 +271,14 @@ Existing `/admin/users/` views (`admins.manage`).
   it, the user is still created. Response: the user plus `"welcome_email_sent": true|false` and a
   `message`, e.g. "Priya S was added. A welcome email with sign-in steps was sent to …", or a
   message saying the email couldn't be sent, with the sign-in URL to pass on.
-- **Activate / deactivate** (done): `POST` (or `PATCH`) `/admin/users/<id>/activate/` and `/deactivate/`.
+- **Activate / deactivate** (done): `POST` (or `PATCH`) `/admin/users/<id>/activate/` and `/deactivate/`,
+  body `{ "notify": true|false }` (default `true`). With `notify`, and only when the status actually
+  changes, the user is emailed through Resend (tags `dashboard_deactivated` / `dashboard_reactivated`):
+  who turned their access off and on which date, and who to contact (no reason given); or that it's
+  back on, with the sign-in steps. The change stands even if the email fails. Response:
+  `{success, message, email_sent: true|false|null}`, where `null` means no email was asked for.
+- **Resend sign-in email** (done): `POST /admin/users/<id>/resend-welcome/` sends the welcome email
+  again → `{success, message}`. 400 for deactivated users, 503 if Resend refuses it.
 - **PATCH** `{first_name, last_name, email, role}`; usernames are read-only. Refuse changing
   your own role (400).
 - **Deactivate** must also blacklist the user's outstanding refresh tokens (simplejwt

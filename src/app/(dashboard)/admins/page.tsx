@@ -1,19 +1,28 @@
 "use client";
 
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
-import { Pencil, ShieldCheck, UserCog, UserPlus, type LucideIcon } from "lucide-react";
+import { Eye, Mail, MoreHorizontal, Pencil, Send, ShieldCheck, UserCheck, UserCog, UserPlus, UserX, type LucideIcon } from "lucide-react";
 import { useCallback, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { DataTable, Pagination } from "@/components/shared/data-table";
 import { DetailList } from "@/components/shared/detail";
 import { SearchInput } from "@/components/shared/filters";
-import { FormField } from "@/components/shared/form-field";
+import { FormField, SwitchField } from "@/components/shared/form-field";
 import { ConfirmDialog, DetailSheet } from "@/components/shared/overlays";
 import { PageHeader } from "@/components/shared/page";
 import { ToneBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -155,13 +164,10 @@ export default function AdminsPage() {
               ),
             },
             {
-              header: "",
+              header: "Actions",
               hideOnMobile: true,
-              cell: (u) => (
-                <Button variant="ghost" size="icon" aria-label={`Edit ${fullName(u)}`} onClick={(e) => { e.stopPropagation(); setEditing(u); }}>
-                  <Pencil />
-                </Button>
-              ),
+              align: "right",
+              cell: (u) => <AdminRowActions admin={u} isSelf={u.id === me?.id} onView={() => setViewing(u)} onEdit={() => setEditing(u)} />,
             },
           ]}
         />
@@ -246,9 +252,120 @@ function AccountStatus({ admin }: { admin: AdminUser }) {
   return <ToneBadge tone="success">Active</ToneBadge>;
 }
 
+/** Sends the welcome email with sign-in steps again (backend: POST admin/users/<id>/resend-welcome/). */
+function useResendWelcome(admin: AdminUser) {
+  return useAction(() => adminsApi.resendWelcome(admin.id), { success: (r) => r.message });
+}
+
+/** Confirm step before activating or deactivating an account, shared by the row and the panel. */
+function StatusConfirm({ admin, open, onClose }: { admin: AdminUser; open: boolean; onClose: () => void }) {
+  // On by default; turn it off when you'd rather tell them in person first.
+  const [notify, setNotify] = useState(true);
+  const setActive = useAction(() => adminsApi.setActive(admin.id, !admin.is_active, notify), {
+    invalidate: [["admins"], ["notifications"]],
+    // A failed email gets a lasting warning (below) instead of a success toast.
+    success: (r) => (r.email_sent === false ? "" : r.message),
+  });
+  const close = () => {
+    setNotify(true);
+    onClose();
+  };
+  return (
+    <ConfirmDialog
+      open={open}
+      title={admin.is_active ? `Deactivate ${fullName(admin)}?` : `Activate ${fullName(admin)}?`}
+      danger={admin.is_active}
+      confirmLabel={admin.is_active ? "Deactivate" : "Activate"}
+      loading={setActive.isPending}
+      onClose={close}
+      onConfirm={() =>
+        setActive.mutate(undefined, {
+          onSuccess: (r) => {
+            if (r.email_sent === false) toast.warning(r.message, { duration: Infinity });
+            close();
+          },
+        })
+      }
+      message={admin.is_active ? "They'll be signed out everywhere and won't be able to sign in until an admin activates them again." : "They'll be able to sign in again with a code emailed to their address."}
+    >
+      <div className="rounded-control border border-line px-4">
+        <SwitchField
+          label="Notify them by email"
+          description={
+            admin.is_active
+              ? `Tells ${admin.email} their access was turned off and who to contact. No reason is given.`
+              : `Tells ${admin.email} they can sign in again, with the sign-in steps.`
+          }
+          checked={notify}
+          onChange={setNotify}
+        />
+      </div>
+    </ConfirmDialog>
+  );
+}
+
+/** Row actions: view, edit, and a menu to email them, resend sign-in steps, or (de)activate. */
+function AdminRowActions({ admin, isSelf, onView, onEdit }: { admin: AdminUser; isSelf: boolean; onView: () => void; onEdit: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  const resend = useResendWelcome(admin);
+  const name = fullName(admin);
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+
+  return (
+    // Stop clicks and key presses here from opening the row's detail panel.
+    <div className="flex items-center justify-end gap-0.5" onClick={stop} onKeyDown={stop}>
+      <IconAction label={`View ${name}`} tip="View" onClick={onView}><Eye /></IconAction>
+      <IconAction label={`Edit ${name}`} tip="Edit details" onClick={onEdit}><Pencil /></IconAction>
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="size-8 hover:bg-orange-soft hover:text-orange-dark" aria-label={`More actions for ${name}`}>
+                <MoreHorizontal />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent>More actions</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuLabel className="truncate">{name}</DropdownMenuLabel>
+          <DropdownMenuItem asChild>
+            <a href={`mailto:${admin.email}`}><Mail /> Email {admin.first_name || admin.username}</a>
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!admin.is_active || resend.isPending} onSelect={() => resend.mutate(undefined)}>
+            <Send /> Resend sign-in email
+          </DropdownMenuItem>
+          {!isSelf && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant={admin.is_active ? "destructive" : "default"} onSelect={() => setConfirm(true)}>
+                {admin.is_active ? <><UserX /> Deactivate</> : <><UserCheck /> Activate</>}
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <StatusConfirm admin={admin} open={confirm} onClose={() => setConfirm(false)} />
+    </div>
+  );
+}
+
+function IconAction({ label, tip, onClick, children }: { label: string; tip: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={label} onClick={onClick} className="size-8 hover:bg-orange-soft hover:text-orange-dark">
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{tip}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 function AdminPanel({ admin, isSelf, onEdit, onClose }: { admin: AdminUser; isSelf: boolean; onEdit: () => void; onClose: () => void }) {
   const [confirm, setConfirm] = useState<"status" | null>(null);
-  const setActive = useAction(() => adminsApi.setActive(admin.id, !admin.is_active), { invalidate: [["admins"], ["notifications"]], success: (r) => r.message });
+  const resend = useResendWelcome(admin);
   const done = () => setConfirm(null);
   const pending = neverSignedIn(admin);
 
@@ -263,6 +380,11 @@ function AdminPanel({ admin, isSelf, onEdit, onClose }: { admin: AdminUser; isSe
           {!isSelf && (
             <Button variant={admin.is_active ? "destructive" : "outline"} onClick={() => setConfirm("status")} className="sm:mr-auto">
               {admin.is_active ? "Deactivate" : "Activate"}
+            </Button>
+          )}
+          {admin.is_active && (
+            <Button variant="outline" onClick={() => resend.mutate(undefined)} disabled={resend.isPending}>
+              {resend.isPending ? <Spinner /> : <Send />} Resend sign-in email
             </Button>
           )}
           <Button onClick={onEdit}>Edit details</Button>
@@ -289,16 +411,7 @@ function AdminPanel({ admin, isSelf, onEdit, onClose }: { admin: AdminUser; isSe
         {isSelf && <p className="text-[13px] text-muted-foreground">This is your account. Another Super Admin has to change your role or deactivate it.</p>}
       </div>
 
-      <ConfirmDialog
-        open={confirm === "status"}
-        title={admin.is_active ? `Deactivate ${fullName(admin)}?` : `Activate ${fullName(admin)}?`}
-        danger={admin.is_active}
-        confirmLabel={admin.is_active ? "Deactivate" : "Activate"}
-        loading={setActive.isPending}
-        onClose={done}
-        onConfirm={() => setActive.mutate(undefined, { onSuccess: done })}
-        message={admin.is_active ? "They'll be signed out everywhere and won't be able to sign in until an admin activates them again." : "They'll be able to sign in again with a code emailed to their address."}
-      />
+      <StatusConfirm admin={admin} open={confirm === "status"} onClose={done} />
     </DetailSheet>
   );
 }

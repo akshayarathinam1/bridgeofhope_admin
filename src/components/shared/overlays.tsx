@@ -77,6 +77,7 @@ export function ConfirmDialog({
   loading,
   onConfirm,
   onClose,
+  children,
 }: {
   open: boolean;
   title: string;
@@ -87,6 +88,8 @@ export function ConfirmDialog({
   loading?: boolean;
   onConfirm: () => void;
   onClose: () => void;
+  /** Extra options shown under the message, e.g. a "notify them" switch. */
+  children?: ReactNode;
 }) {
   const [typed, setTyped] = useState("");
   const close = () => {
@@ -102,6 +105,7 @@ export function ConfirmDialog({
             <div>{message}</div>
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {children}
         {typeToConfirm && (
           <FormField label={`Type ${typeToConfirm} to confirm`}>
             <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />

@@ -1037,17 +1037,28 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
     const list = users.filter((u) => eq(query.role, u.role) && eq(query.is_active, u.is_active) && matches(query.search, u.username, u.email, u.first_name, u.last_name));
     return json(paginate(list.map(toAdmin), query));
   }
+  if ((m = p.match(/^admin\/users\/(\d+)\/resend-welcome\/$/)) && method === "POST") {
+    const target = users.find((u) => u.id === Number(m![1]));
+    if (!target) return fail(404, "Not found.");
+    if (!target.is_active) return fail(400, "Activate this account before sending sign-in steps.");
+    return ok(`Sign-in steps sent to ${target.email}.`);
+  }
   if ((m = p.match(/^admin\/users\/(\d+)\/(activate\/|deactivate\/)?$/))) {
     const target = users.find((u) => u.id === Number(m![1]));
     if (!target) return fail(404, "Not found.");
     const action = m[2];
     if (action) {
       if (target.id === me.id) return fail(400, "You can't deactivate your own account.");
+      const changed = target.is_active !== (action === "activate/");
+      const notify = (readBody(body) as { notify?: boolean }).notify !== false;
       target.is_active = action === "activate/";
       audit(me, target.is_active ? "activated" : "deactivated", "user", fullName(target), { is_active: !target.is_active }, { is_active: target.is_active });
       if (!target.is_active) target.sessions = [];
       events.push({ id: `admin-${target.id}-${Date.now()}`, kind: "admin", title: target.is_active ? "Admin activated" : "Admin deactivated", body: `${fullName(target)}'s account was ${target.is_active ? "activated" : "deactivated"}.`, href: "/admins", created_at: stamp(), read: false });
-      return ok(target.is_active ? `${fullName(target)} can sign in again.` : `${fullName(target)} has been signed out and can't sign in.`);
+      // Mirrors AdminUserActiveView: an email only when asked for and the status changed.
+      const emailSent = notify && changed ? true : null;
+      const message = `${fullName(target)} ${target.is_active ? "activated" : "deactivated"}.${emailSent ? ` We emailed ${target.email} to let them know.` : ""}`;
+      return json({ success: true, message, email_sent: emailSent });
     }
     if (method === "PATCH") {
       const values = readBody(body) as Partial<AdminUser>;
