@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2, Users } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ContentDialog, VisibilityBadge, requireFields, useDraft } from "@/components/shared/content-editor";
 import { ImageUpload, PHOTO_TYPES } from "@/components/shared/detail";
@@ -197,7 +197,13 @@ function TeamCard() {
         ) : !team.data ? (
           <LoadingState />
         ) : team.data.length === 0 ? (
-          <EmptyState title="No team members yet" />
+          <EmptyState
+            compact
+            icon={<Users />}
+            title="No team members yet"
+            description="Add the people behind the foundation to show a team section on the About page."
+            action={<Button variant="outline" onClick={() => setEditing("new")}><Plus /> Add person</Button>}
+          />
         ) : (
           <ul className="divide-y divide-line">
             {team.data.map((t) => (

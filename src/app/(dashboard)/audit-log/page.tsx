@@ -13,7 +13,7 @@ import { auditLogApi } from "@/lib/api/endpoints/admin";
 import { formatDateTime, initialsOf, timeAgo } from "@/lib/format";
 import type { AuditLogEntry } from "@/types/api";
 
-const ENTITY_TYPES = ["user", "program", "gallery photo", "impact stat", "about", "team", "hero", "donation", "monthly donation", "settings"];
+const ENTITY_TYPES = ["user", "program", "gallery photo", "impact stat", "about", "team", "hero", "donation", "settings"];
 
 /** Read-only record of every change made in the dashboard. Nothing here can be edited or deleted. */
 export default function AuditLogPage() {

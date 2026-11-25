@@ -81,17 +81,41 @@ export function StatCard({
 /** Centered spinner for a block that's still loading. */
 export function LoadingState({ label = "Loading" }: { label?: string }) {
   return (
-    <div role="status" className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+    <div
+      role="status"
+      suppressHydrationWarning
+      className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"
+    >
       <Spinner aria-hidden role={undefined} /> {label}…
     </div>
   );
 }
 
-export function EmptyState({ title, description, action, icon }: { title: string; description?: ReactNode; action?: ReactNode; icon?: ReactNode }) {
+/**
+ * "Nothing here yet" block: an icon tile, a title, a line saying where the data comes from, and
+ * the next step. `compact` is for blocks inside a dashboard card.
+ */
+export function EmptyState({
+  title,
+  description,
+  action,
+  icon,
+  compact,
+}: {
+  title: string;
+  description?: ReactNode;
+  action?: ReactNode;
+  icon?: ReactNode;
+  compact?: boolean;
+}) {
   return (
-    <Empty className="px-6 py-14">
+    <Empty className={compact ? "px-4 py-8" : "px-6 py-14"}>
       <EmptyHeader>
-        {icon && <EmptyMedia className="mb-1 text-grey">{icon}</EmptyMedia>}
+        {icon && (
+          <EmptyMedia variant="icon" className="mb-1 size-10 rounded-control bg-orange-soft text-orange [&_svg]:size-5!" aria-hidden>
+            {icon}
+          </EmptyMedia>
+        )}
         <EmptyTitle className="text-sm text-navy">{title}</EmptyTitle>
         {description && <EmptyDescription className="text-[13px]">{description}</EmptyDescription>}
       </EmptyHeader>

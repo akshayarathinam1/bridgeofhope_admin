@@ -80,8 +80,9 @@ export default function GalleryPage() {
             <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="aspect-[4/3] w-full" />)}</div>
           ) : photos.data.results.length === 0 ? (
             <EmptyState
+              icon={<ImagePlus />}
               title={Object.values(filters).some(Boolean) ? "No photos match" : "No photos yet"}
-              description={Object.values(filters).some(Boolean) ? "Try another program or show all photos." : "Upload the first photos for the website's gallery."}
+              description={Object.values(filters).some(Boolean) ? "Try another program or show all photos." : "Photos you upload here appear on the website's Gallery page. Upload the first ones to get started."}
               action={<Button variant="outline" onClick={() => setEditing("new")}>Upload photos</Button>}
             />
           ) : (

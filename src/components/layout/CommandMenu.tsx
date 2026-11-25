@@ -28,7 +28,8 @@ export function CommandMenu() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+      // `key` can be missing on synthetic keydowns (browser autofill, IME), so don't assume it.
+      if (event.key?.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         setOpen((o) => !o);
       }

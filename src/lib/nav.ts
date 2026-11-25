@@ -7,7 +7,6 @@
   LayoutDashboard,
   LayoutGrid,
   Mail,
-  Repeat,
   ScrollText,
   Settings,
   Users,
@@ -47,7 +46,6 @@ export const NAV: NavItem[] = [
 
   { href: "/admins", label: "Admin Management", icon: UsersRound, group: "Management & Finance", capability: "admins.manage" },
   { href: "/donations", label: "Donations", icon: HandHeart, group: "Management & Finance", capability: "donations.view", record: (id) => `Donation #${shortId(id)}` },
-  { href: "/subscriptions", label: "Monthly Donations", icon: Repeat, group: "Management & Finance", capability: "subscriptions.manage" },
   { href: "/enquiries", label: "Contact Enquiries", icon: Mail, group: "Management & Finance", capability: "enquiries.manage", record: (id) => `Enquiry #${id}` },
 
   // Switched off for now; flip `off` to bring a page back.

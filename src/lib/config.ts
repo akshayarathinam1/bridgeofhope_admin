@@ -13,7 +13,14 @@ export const MOCK_AUTH = (process.env.NEXT_PUBLIC_MOCK_AUTH ?? process.env.NEXT_
  * With USE_MOCKS off, path prefixes the Django API doesn't serve yet, still answered from sample
  * data (e.g. "admin/reports,admin/reconciliation"). Remove entries as the backend ships them.
  */
-export const MOCK_ROUTES = (process.env.NEXT_PUBLIC_MOCK_ROUTES ?? "")
+/**
+ * When true, the sample data starts like a brand-new foundation: no donations, enquiries,
+ * programs, photos or logs, and only one Super Admin and one Staff account. For checking what a
+ * first-time user sees (empty states and the welcome guide). Sample data only; ignored by Django.
+ */
+export const MOCK_EMPTY = process.env.NEXT_PUBLIC_MOCK_EMPTY === "true";
+
+export const MOCK_ROUTES =(process.env.NEXT_PUBLIC_MOCK_ROUTES ?? "")
   .split(",")
   .map((prefix) => prefix.trim().replace(/^\//, ""))
   .filter(Boolean);
@@ -24,3 +31,9 @@ export const isMocked = (path: string) => {
   if (p.startsWith("auth/")) return MOCK_AUTH || listed;
   return USE_MOCKS || listed;
 };
+
+/**
+ * How often (ms) live screens such as Donations re-check the server so a payment that just
+ * succeeded flips to "paid" without a page refresh. React Query pauses this while the tab is hidden.
+ */
+export const LIVE_REFETCH_MS = 5000;

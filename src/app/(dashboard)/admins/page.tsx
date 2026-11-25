@@ -121,8 +121,8 @@ export default function AdminsPage() {
           rowLabel={(u) => `Open ${fullName(u)}`}
           empty={
             Object.values(filters).some(Boolean)
-              ? { title: "No administrators match", description: "Try another role, status or search." }
-              : { title: "No administrators yet", action: <Button onClick={() => setEditing("new")}>Add administrator</Button> }
+              ? { icon: <UserCog />, title: "No administrators match", description: "Try another role, status or search." }
+              : { icon: <UserPlus />, title: "No administrators yet", description: "Add Staff to look after the website, or another Super Admin.", action: <Button onClick={() => setEditing("new")}><UserPlus /> Add administrator</Button> }
           }
           columns={[
             {
@@ -262,7 +262,7 @@ function StatusConfirm({ admin, open, onClose }: { admin: AdminUser; open: boole
   // On by default; turn it off when you'd rather tell them in person first.
   const [notify, setNotify] = useState(true);
   const setActive = useAction(() => adminsApi.setActive(admin.id, !admin.is_active, notify), {
-    invalidate: [["admins"], ["notifications"]],
+    invalidate: [["admins"], ["notifications"], ["dashboard"]],
     // A failed email gets a lasting warning (below) instead of a success toast.
     success: (r) => (r.email_sent === false ? "" : r.message),
   });
@@ -439,7 +439,7 @@ function AdminForm({ admin, isSelf, onClose }: { admin: AdminUser | null; isSelf
   const save = useAction(
     () => (admin ? adminsApi.update(admin.id, { first_name: form.first_name, last_name: form.last_name, email: form.email, role: form.role }) : adminsApi.create(form)),
     {
-      invalidate: [["admins"], ["notifications"]],
+      invalidate: [["admins"], ["notifications"], ["dashboard"]],
       // A failed welcome email gets its own lasting warning (below) instead of a success toast.
       success: (r) => ("welcome_email_sent" in r && !r.welcome_email_sent ? "" : "message" in r && typeof r.message === "string" ? r.message : "Details saved."),
     },

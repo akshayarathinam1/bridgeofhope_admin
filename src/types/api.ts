@@ -46,7 +46,7 @@ export interface ActionResult {
 // ---------------------------------------------------------------------------
 
 export interface DashboardAlert {
-  kind: "payment_failed" | "subscription_halted" | "enquiries_waiting";
+  kind: "payment_failed" | "enquiries_waiting";
   tone: "danger" | "pending";
   title: string;
   body: string;
@@ -73,7 +73,6 @@ export interface DashboardStats {
     donations_inr: Kpi;
     donors: Kpi;
     successful_transactions: Kpi;
-    active_monthly: Kpi;
     /** Gross volume (before refunds) — Superadmin dashboard */
     gross_inr?: Kpi;
     /** Net received (after refunds) — Superadmin dashboard */
@@ -144,7 +143,6 @@ export interface CauseAllocation {
 // ---------------------------------------------------------------------------
 
 export type DonationStatus = "created" | "paid" | "failed" | "refunded" | "partially_refunded";
-export type Frequency = "one_time" | "monthly";
 
 export interface DonationListItem {
   id: string;
@@ -155,7 +153,6 @@ export interface DonationListItem {
   campaign_slug: string;
   amount_inr: number;
   refunded_inr: number;
-  frequency: Frequency;
   status: DonationStatus;
   transaction_id: string;
   receipt_number: string | null;
@@ -183,7 +180,6 @@ export interface DonationDetail extends DonationListItem {
     city: string;
     state: string;
   };
-  subscription: { id: string; status: string; paid_cycles: number } | null;
   receipt: ReceiptSummary | null;
   transaction: Pick<Transaction, "id" | "razorpay_order_id" | "razorpay_payment_id" | "method" | "status" | "paid_at">;
 }
@@ -219,7 +215,7 @@ export interface Transaction {
   refunded_inr: number;
   method: PaymentMethod | null;
   status: TransactionStatus;
-  gateway_status: string;
+  gateway_status?: string;
   failure_reason: string;
   created_at: string;
   paid_at: string | null;
@@ -417,25 +413,8 @@ export interface TeamMember {
 }
 
 // ---------------------------------------------------------------------------
-// Super Admin: monthly donations, reconciliation, logs
+// Super Admin: reconciliation, logs
 // ---------------------------------------------------------------------------
-
-export type SubscriptionStatus = "created" | "authenticated" | "active" | "paused" | "halted" | "cancelled" | "completed" | "expired";
-
-export interface Subscription {
-  id: string;
-  donor_name: string;
-  donor_email: string;
-  campaign_name: string;
-  amount_inr: number;
-  status: SubscriptionStatus;
-  paid_cycles: number;
-  /** 0 means until cancelled. */
-  total_cycles: number;
-  razorpay_subscription_id: string;
-  created_at: string;
-  cancelled_at: string | null;
-}
 
 export interface ReconciliationRun {
   id: string;

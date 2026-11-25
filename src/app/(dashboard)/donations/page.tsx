@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { CalendarDays, Download, FileDown, HandHeart, HeartHandshake, Repeat, RotateCcw, Send, ShieldCheck, UsersRound, X } from "lucide-react";
+import { CalendarDays, Download, FileDown, HandHeart, HeartHandshake, RotateCcw, Send, ShieldCheck, UsersRound, X } from "lucide-react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { DataTable, Pagination } from "@/components/shared/data-table";
@@ -15,6 +15,7 @@ import { Card } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
 import { donationsApi, fetchDashboard, receiptsApi } from "@/lib/api/endpoints/admin";
+import { LIVE_REFETCH_MS } from "@/lib/config";
 import { useSession } from "@/lib/auth/session";
 import { CAUSES } from "@/lib/causes";
 import { METHOD_LABEL, formatDate, formatDateTime, formatINR, formatNumber, shortId } from "@/lib/format";
@@ -23,7 +24,7 @@ import { cn } from "@/lib/utils";
 import type { DonationDetail as Donation, DonationStatus } from "@/types/api";
 
 const STATUSES: [DonationStatus, string][] = [["paid", "Paid"], ["created", "Pending"], ["failed", "Failed"], ["refunded", "Refunded"], ["partially_refunded", "Part refunded"]];
-const NO_FILTERS = { search: "", from_date: "", to_date: "", frequency: "", campaign__slug: "", status: "" };
+const NO_FILTERS = { search: "", from_date: "", to_date: "", campaign__slug: "", status: "" };
 
 export default function DonationsPage() {
   const { can } = useSession();
@@ -38,7 +39,7 @@ export default function DonationsPage() {
   const docked = !!openId && wide;
 
   const query = { ...filters, page };
-  const list = useQuery({ queryKey: ["donations", query], queryFn: () => donationsApi.list(query), placeholderData: keepPreviousData });
+  const list = useQuery({ queryKey: ["donations", query], queryFn: () => donationsApi.list(query), placeholderData: keepPreviousData, refetchInterval: LIVE_REFETCH_MS });
 
   const update = useCallback((values: Partial<typeof NO_FILTERS>) => {
     setFilters((f) => ({ ...f, ...values }));
@@ -84,11 +85,6 @@ export default function DonationsPage() {
             <NativeSelectOption value="">All causes</NativeSelectOption>
             {CAUSES.map((c) => <NativeSelectOption key={c.slug} value={c.slug}>{c.name}</NativeSelectOption>)}
           </NativeSelect>
-          <NativeSelect aria-label="Donation type" value={filters.frequency} onChange={(e) => update({ frequency: e.target.value })} className="sm:w-36">
-            <NativeSelectOption value="">All types</NativeSelectOption>
-            <NativeSelectOption value="one_time">One-time</NativeSelectOption>
-            <NativeSelectOption value="monthly">Monthly</NativeSelectOption>
-          </NativeSelect>
           <NativeSelect aria-label="Payment status" value={filters.status} onChange={(e) => update({ status: e.target.value })} className="sm:w-40">
             <NativeSelectOption value="">All statuses</NativeSelectOption>
             {STATUSES.map(([value, label]) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}
@@ -121,8 +117,8 @@ export default function DonationsPage() {
             selectedKey={openId}
             empty={
               filtered
-                ? { title: "No donations match these filters", action: <Button variant="outline" onClick={reset}>Clear filters</Button> }
-                : { title: "No donations yet", description: "Donations made on the website will appear here as soon as they're paid." }
+                ? { icon: <HandHeart />, title: "No donations match these filters", action: <Button variant="outline" onClick={reset}>Clear filters</Button> }
+                : { icon: <HandHeart />, title: "No donations yet", description: "Gifts made on the website's Donate page appear here as soon as they're paid, each with its receipt." }
             }
             columns={[
               { header: "Donation ID", cell: (d) => <span className="font-mono text-[13px] font-semibold tracking-tight">#{shortId(d.id)}</span> },
@@ -137,17 +133,10 @@ export default function DonationsPage() {
                 ),
               },
               {
-                header: "Amount & type",
+                header: "Amount",
                 align: "right",
                 primary: true,
-                cell: (d) => (
-                  <span className="leading-tight">
-                    <span className="block font-semibold">{formatINR(d.amount_inr)}</span>
-                    <span className={d.frequency === "monthly" ? "text-[10.5px] font-semibold uppercase tracking-wide text-orange" : "text-[10.5px] uppercase tracking-wide text-muted-foreground"}>
-                      {d.frequency === "monthly" ? "Monthly" : "One-time"}
-                    </span>
-                  </span>
-                ),
+                cell: (d) => <span className="font-semibold">{formatINR(d.amount_inr)}</span>,
               },
               { header: "Cause", className: squeeze, cell: (d) => <span className="rounded-md bg-page px-2 py-1 text-xs font-medium">{d.campaign_name}</span> },
               { header: "Date", className: squeeze, cell: (d) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(d.created_at)}</span> },
@@ -168,20 +157,29 @@ export default function DonationsPage() {
 
 /** Headline figures from the dashboard summary, so this page opens with the totals. */
 function DonationStats() {
-  const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: fetchDashboard });
+  const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: fetchDashboard, refetchInterval: LIVE_REFETCH_MS });
   const k = dashboard.data?.kpis;
   if (dashboard.error) return null;
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
       <StatCard label="Total contributions" icon={<HandHeart className="size-[18px]" />} loading={!k} value={k && formatINR(k.donations_inr.value)} sub="All time" />
       <StatCard label="This month" icon={<CalendarDays className="size-[18px]" />} loading={!k} value={k && formatINR(k.donations_inr.this_month)} sub={k && `So far · ${formatINR(k.donations_inr.last_month)} last month`} />
       <StatCard label="Donors" icon={<UsersRound className="size-[18px]" />} loading={!k} value={k && formatNumber(k.donors.value)} sub={k && `${formatNumber(k.donors.this_month)} new this month`} />
-      <StatCard label="Monthly donors" icon={<Repeat className="size-[18px]" />} accent loading={!k} value={k && formatNumber(k.active_monthly.value)} sub={k && `${formatNumber(k.active_monthly.this_month)} started this month`} />
     </div>
   );
 }
 
-const useDonation = (id: string) => useQuery({ queryKey: ["donation", id], queryFn: () => donationsApi.get(id) });
+// Keep polling while the payment is pending (or the receipt not yet emailed) so the open donation updates by itself.
+const useDonation = (id: string) =>
+  useQuery({
+    queryKey: ["donation", id],
+    queryFn: () => donationsApi.get(id),
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      const waiting = d?.status === "created" || (d?.status === "paid" && d.receipt?.status !== "sent");
+      return waiting ? LIVE_REFETCH_MS : false;
+    },
+  });
 
 /** The open donation, docked beside the table on wide screens. */
 function ContributionAudit({ id, onClose }: { id: string; onClose: () => void }) {
@@ -229,7 +227,6 @@ function DonationDetail({ id }: { id: string }) {
           <div className="min-w-0">
             <Eyebrow className="text-muted-foreground">Cause</Eyebrow>
             <p className="mt-0.5 text-lg font-semibold leading-snug text-navy">{d.campaign_name}</p>
-            {d.subscription && <p className="text-[13px] text-muted-foreground">{d.subscription.paid_cycles} monthly payments so far · {d.subscription.status}</p>}
           </div>
         </div>
         <div className="flex flex-wrap items-end justify-between gap-4 rounded-control border border-line p-4">
@@ -243,10 +240,6 @@ function DonationDetail({ id }: { id: string }) {
               {d.paid_at ? `Paid ${formatDateTime(d.paid_at)}` : "Not paid yet"}
               {d.refunded_inr > 0 && <span className="text-danger"> · {formatINR(d.refunded_inr)} refunded</span>}
             </p>
-          </div>
-          <div className="rounded-control bg-page px-3 py-2 text-right">
-            <Eyebrow className="text-muted-foreground">Frequency</Eyebrow>
-            <p className={cn("text-sm font-semibold", d.frequency === "monthly" ? "text-orange" : "text-navy")}>{d.frequency === "monthly" ? "Monthly" : "One-time gift"}</p>
           </div>
         </div>
       </div>
@@ -273,7 +266,6 @@ function DonationDetail({ id }: { id: string }) {
           items={[
             { label: "Donation ID", value: <span className="break-all">{d.id}</span>, wide: true },
             { label: "Cause", value: d.campaign_name },
-            { label: "Type", value: d.subscription ? `Monthly · ${d.subscription.paid_cycles} payments so far (${d.subscription.status})` : "One-time" },
             { label: "Created", value: formatDateTime(d.created_at) },
             { label: "Paid", value: formatDateTime(d.paid_at) },
           ]}
@@ -291,6 +283,12 @@ function DonationDetail({ id }: { id: string }) {
           ]}
         />
       </DetailSection>
+
+      {d.refunded_inr > 0 && (
+        <p className="rounded-control border-l-[3px] border-orange bg-page/70 px-3 py-2 text-[13px] text-muted-foreground">
+          Refunds are made in the Razorpay dashboard. They appear here once Razorpay confirms them.
+        </p>
+      )}
 
       <ReceiptSection donation={d} />
     </div>
@@ -327,7 +325,7 @@ function ReceiptSection({ donation }: { donation: Donation }) {
                 setDownloading(false);
               }}
             >{downloading ? <Spinner /> : <FileDown />}
-                Download PDF
+                Download receipt
             </Button>
             {can("donations.manage") && (
               <Button size="sm" variant="outline" onClick={() => resend.mutate(undefined)} disabled={resend.isPending}>{resend.isPending ? <Spinner /> : <Send />}

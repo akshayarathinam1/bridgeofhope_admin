@@ -14,9 +14,7 @@ export type Capability =
   | "donations.view"
   | "donations.manage"
   | "donations.export"
-  | "subscriptions.manage"
   | "transactions.view"
-  | "transactions.refund"
   | "reports.view"
   | "campaigns.manage"
   | "content.manage"
@@ -39,9 +37,7 @@ const MATRIX: Record<Role, Capability[]> = {
     "donations.view",
     "donations.manage",
     "donations.export",
-    "subscriptions.manage",
     "transactions.view",
-    "transactions.refund",
     "reports.view",
     "campaigns.manage",
     // Governance
@@ -64,7 +60,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 };
 
 export const ROLE_DESCRIPTION: Record<Role, string> = {
-  superadmin: "Manages donations, transactions, monthly donors, campaigns, reports, contact messages, users and foundation settings.",
+  superadmin: "Manages donations, transactions, campaigns, reports, contact messages, users and foundation settings.",
   admin: "Edits website content (programs, gallery, text), manages contact messages and volunteer applications.",
 };
 

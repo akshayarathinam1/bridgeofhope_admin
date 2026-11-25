@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, LayoutGrid, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ContentDialog, VisibilityBadge, requireFields, useDraft } from "@/components/shared/content-editor";
 import { ImageUpload, PHOTO_TYPES } from "@/components/shared/detail";
@@ -53,7 +53,12 @@ export default function ProgramsPage() {
         ) : !rows ? (
           Array.from({ length: 5 }, (_, i) => <div key={i} className="p-5"><Skeleton className="h-16 w-full" /></div>)
         ) : rows.length === 0 ? (
-          <EmptyState title="No programs yet" description="Add the first program to show it on the website's Programs page." />
+          <EmptyState
+            icon={<LayoutGrid />}
+            title="No programs yet"
+            description="Programs are the causes shown on the website's Programs page and offered on the Donate page. Add the first one to get started."
+            action={<Button onClick={() => setEditing("new")}><Plus /> Add program</Button>}
+          />
         ) : (
           rows.map((p, i) => (
             <div key={p.id} className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:px-6">

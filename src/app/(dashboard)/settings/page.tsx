@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { LogOut, MonitorSmartphone } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { ImageUpload } from "@/components/shared/detail";
 import { FormField, SwitchField } from "@/components/shared/form-field";
@@ -27,13 +28,15 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function SettingsPage() {
   const { can } = useSession();
-  const [tab, setTab] = useState<Tab>("profile");
   const tabs: { value: Tab; label: string }[] = [
     { value: "profile", label: "Profile" },
     ...(can("settings.foundation") ? [{ value: "foundation" as const, label: "Foundation" }] : []),
     { value: "security", label: "Security" },
     { value: "notifications", label: "Notifications" },
   ];
+  // ?tab=foundation opens that tab (e.g. from the dashboard's welcome guide), if this role has it.
+  const requested = useSearchParams().get("tab");
+  const [tab, setTab] = useState<Tab>(() => tabs.find((t) => t.value === requested)?.value ?? "profile");
 
   return (
     <>

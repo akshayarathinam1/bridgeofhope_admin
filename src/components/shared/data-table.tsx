@@ -49,7 +49,7 @@ export function DataTable<T>({
   loading?: boolean;
   error?: unknown;
   onRetry?: () => void;
-  empty: { title: string; description?: string; action?: ReactNode };
+  empty: { title: string; description?: ReactNode; action?: ReactNode; icon?: ReactNode };
 }) {
   if (error) return <ErrorState error={error} onRetry={onRetry} />;
   if (loading || !rows) return <TableSkeleton columns={columns.length} />;
@@ -65,8 +65,8 @@ export function DataTable<T>({
         <Table>
           <TableHeader>
             <TableRow className="border-0 bg-page/70 hover:bg-page/70">
-              {columns.map((c) => (
-                <TableHead key={c.header} scope="col" className={cn("h-auto px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground first:pl-6 last:pr-6", c.align === "right" && "text-right", c.className)}>
+              {columns.map((c, i) => (
+                <TableHead key={`${i}-${c.header}`} scope="col" className={cn("h-auto px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground first:pl-6 last:pr-6", c.align === "right" && "text-right", c.className)}>
                   {c.header}
                 </TableHead>
               ))}
@@ -86,7 +86,7 @@ export function DataTable<T>({
                 )}
               >
                 {columns.map((c, i) => (
-                  <TableCell key={c.header} className={cn("h-14 px-4 py-2 text-navy first:pl-6 last:pr-6", c.align === "right" && "text-right tabular-nums", c.className)}>
+                  <TableCell key={`${i}-${c.header}`} className={cn("h-14 px-4 py-2 text-navy first:pl-6 last:pr-6", c.align === "right" && "text-right tabular-nums", c.className)}>
                     {i === 0 && onRowClick ? (
                       // The first cell carries a real button so rows open from the keyboard too.
                       <button type="button" onClick={(e) => { e.stopPropagation(); open(row); }} aria-label={rowLabel?.(row)} className="rounded-sm text-left outline-none hover:underline focus-visible:underline focus-visible:ring-3 focus-visible:ring-ring/50">
@@ -108,11 +108,11 @@ export function DataTable<T>({
           const body = (
             <>
               <div className="flex items-start justify-between gap-3 font-medium text-navy">
-                {primary.map((c) => <div key={c.header} className={c.align === "right" ? "text-right tabular-nums" : ""}>{c.cell(row)}</div>)}
+                {primary.map((c, i) => <div key={`${i}-${c.header}`} className={c.align === "right" ? "text-right tabular-nums" : ""}>{c.cell(row)}</div>)}
               </div>
               <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[13px]">
-                {rest.map((c) => (
-                  <div key={c.header} className="min-w-0">
+                {rest.map((c, i) => (
+                  <div key={`${i}-${c.header}`} className="min-w-0">
                     <dt className="text-xs text-muted-foreground">{c.header}</dt>
                     <dd className="truncate text-navy">{c.cell(row)}</dd>
                   </div>

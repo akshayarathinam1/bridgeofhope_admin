@@ -17,7 +17,7 @@ const FEED: { label: string; icon: LucideIcon; tone: string }[] = [
 const SLIDES = [
   { title: "Five areas. One promise.", body: "Education, orphanage care, elder care, medical help and social service, all kept up to date." },
   { title: "Every gift, receipted.", body: "80G receipts are created as soon as a payment is captured, and can be resent in a click." },
-  { title: "Refunds with a paper trail.", body: "Only Super Admins can refund, and every refund records who asked, when and why." },
+  { title: "Refunds, kept in step.", body: "Refunds are made in Razorpay. Donations and totals update as soon as Razorpay confirms them." },
 ];
 
 const FEED_EVERY = 3200;

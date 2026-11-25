@@ -90,7 +90,11 @@ export default function VolunteersPage() {
             rowKey={(r) => r.id}
             onRowClick={(r) => setOpenId(String(r.id))}
             rowLabel={(r) => `Open application from ${r.full_name}`}
-            empty={{ title: "No volunteer applications yet", description: "When someone applies via the website, their details appear here." }}
+            empty={
+              status
+                ? { icon: <Users />, title: "No applications with this status", description: "Try another tab." }
+                : { icon: <Users />, title: "No volunteer applications yet", description: "When someone fills in the Get Involved form on the website, their application appears here." }
+            }
             columns={[
               {
                 header: "Applicant",

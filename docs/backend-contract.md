@@ -17,7 +17,7 @@ Client code: `src/lib/api/endpoints/`. Types: `src/types/api.ts`.
 | 1 | Roles and permissions | Done: capability table enforced by `HasCapability` |
 | 2 | Dashboard | **Change** shape; **new** trend endpoint |
 | 3 | Donations and receipts | Exists; **change** fields, masking, export permission |
-| 4 | Transactions and refunds | **New**; current refund view must change |
+| 4 | Transactions (refunds are made in Razorpay) | **New** |
 | 5 | Contact enquiries | Exists; **change** statuses, allow delete |
 | 6 | Admin accounts | Exists; **change** roles, invitations, reset links |
 | 7 | Reports | **New** |
@@ -53,7 +53,6 @@ donor names. Super Admins also run **money and governance**.
 | `donations.export` (donation and donor CSVs) | ✓ | |
 | `subscriptions.manage` (monthly donations list, cancel) | ✓ | |
 | `transactions.view` | ✓ | |
-| `transactions.refund` | ✓ | |
 | `reconciliation.view` | ✓ | |
 | `reports.view` (incl. exports) | ✓ | |
 | `campaigns.manage` (create, edit, delete campaigns; staff can still read their totals) | ✓ | |
@@ -185,7 +184,7 @@ Return `pan_masked`, never the full PAN. `subscription` and `receipt` may be `nu
 is the donation UUID). Receipt downloads return the PDF in development and `{url}` in production;
 `download()` in `src/lib/api/client.ts` handles both.
 
-## 4. Transactions and refunds (new)
+## 4. Transactions (new)
 
 A transaction is one Razorpay payment attempt. Today that is a `Donation` row, so these
 endpoints can read from `Donation` without a new table; `id` is a stable display ID (e.g.
@@ -206,7 +205,7 @@ order ID, donor), `page`.
   "donor_name": "", "donor_email": "", "is_anonymous": false, "amount_inr": 500, "refunded_inr": 0,
   "method": "card", "status": "success|pending|failed|refunded|partially_refunded",
   "gateway_status": "created|captured|failed|refunded", "failure_reason": "",
-  "created_at": "…", "paid_at": "…", "has_pending_refund": false }
+  "created_at": "…", "paid_at": "…" }
 ```
 
 Status mapping from `Donation.status`: `created→pending`, `paid→success`, `failed→failed`,
@@ -214,36 +213,21 @@ Status mapping from `Donation.status`: `created→pending`, `paid→success`, `f
 
 ### `GET /admin/transactions/<id>/` (`transactions.view`)
 
-The list fields (with the real donor name and email) plus:
+The list fields (with the real donor name and email) plus `campaign_name`.
 
-```json
-{ "campaign_name": "Education", "refundable_inr": 500,
-  "refunds": [ { "id": "", "razorpay_refund_id": "rfnd_…", "amount_inr": 500, "reason": "",
-                 "status": "pending|processed|failed", "requested_by": "Ramesh Iyer",
-                 "requested_at": "…", "processed_at": null } ] }
-```
+### Refunds are made in Razorpay, not in the dashboard
 
-`refundable_inr` = amount − processed refunds − pending refunds (0 unless the payment succeeded).
+There is no endpoint to start a refund, no `Refund` table and no `transactions.refund` capability.
+A refund is issued from the Razorpay dashboard. The backend learns about it from the
+`refund.processed` webhook, which calls `apply_refund` once per Razorpay refund ID. That adds to
+`Donation.refunded_paise` and sets the status to `partially_refunded` or `refunded`, so the
+dashboard KPIs, reports and donation list stay correct. The dashboard only shows refunded
+amounts; the donation detail tells the Super Admin that refunds are made in Razorpay.
 
-### `POST /admin/transactions/<id>/refunds/` (`transactions.refund`)
-
-Request `{ "amount_inr": 500, "reason": "Donor was charged twice" }`; `reason` is required.
-
-1. Reject unless the transaction is `success` or `partially_refunded` → 400.
-2. Reject if a refund for it is already `pending` → **409** (plus the existing cache lock against double clicks).
-3. Validate `0 < amount_inr ≤ refundable_inr` → 400 with `errors.amount_inr`.
-4. Call Razorpay `create_refund`, then save a new `Refund` row with `status: "pending"` and the
-   Razorpay refund ID. **Do not touch `Donation.refunded_paise` or its status here.**
-5. Respond `{ "success": true, "message": "…", "refund": { … } }`.
-
-The `refund.processed` webhook sets the row to `processed`, sets `processed_at` and only then
-applies the amount to the donation (`apply_refund`, once per refund ID as today);
-`refund.failed` sets it to `failed`. New model: `Refund(donation FK, razorpay_refund_id unique,
-amount_paise, reason, status, requested_by FK user, requested_at, processed_at)`.
-
-> **Change to existing code:** `AdminDonationRefundView` currently calls `apply_refund`
-> straight after `create_refund`, so a donation is marked refunded before Razorpay confirms it.
-> Replace it with the flow above and remove `POST /admin/donations/<uuid>/refund/`.
+The refund list, `refundable_inr`, `has_pending_refund` and the refund rows in the sample
+data are mock-only and not part of the API. When the backend serves reports, the refund summary has to be built
+from donations with `refunded_paise > 0` (amount, donor, date paid), since no per-refund
+record exists.
 
 ## 5. Contact enquiries
 

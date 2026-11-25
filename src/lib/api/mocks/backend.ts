@@ -2,6 +2,7 @@
 // instead of the network. Routes, shapes and permission checks follow docs/backend-contract.md;
 // state lives for the page session and a reload starts fresh.
 import { CAUSES } from "@/lib/causes";
+import { MOCK_EMPTY } from "@/lib/config";
 import { can, type Capability } from "@/lib/permissions";
 import type {
   AboutSection,
@@ -16,14 +17,12 @@ import type {
   NotificationLogEntry,
   Program,
   ReconciliationRun,
-  Subscription,
   TeamMember,
   DonationDetail,
   DonationListItem,
   DonationStatus,
   Enquiry,
   FoundationSettings,
-  Frequency,
   NotificationItem,
   NotificationPrefs,
   Paginated,
@@ -116,7 +115,6 @@ interface Payment {
   is_anonymous: boolean;
   cause: (typeof CAUSES)[number];
   amount: number;
-  frequency: Frequency;
   outcome: "created" | "paid" | "failed";
   order_id: string;
   payment_id: string | null;
@@ -124,7 +122,6 @@ interface Payment {
   failure_reason: string;
   created_at: string;
   paid_at: string | null;
-  subscription_id: string | null;
   receipt: ReceiptSummary | null;
   refunds: Refund[];
 }
@@ -148,27 +145,16 @@ function financialYear(iso: string) {
   return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
 }
 
-const subscriptions = new Map<string, { id: string; status: string; paid_cycles: number; started_at: string; cancelled_at?: string }>();
 const payments: Payment[] = [];
 let receiptSeq = 180;
 for (let i = 0; i < 240; i++) {
   const donor = pick(donors);
   const cause = pick(CAUSES);
-  const frequency: Frequency = rand() < 0.22 ? "monthly" : "one_time";
   const hours = i * 42 + rand() * 30 + 2;
   const created = hoursAgo(hours);
   const roll = rand();
   const outcome: Payment["outcome"] = roll < 0.07 ? "failed" : roll < 0.1 && hours < 96 ? "created" : "paid";
   const paid = outcome === "paid";
-  let subscription_id: string | null = null;
-  if (frequency === "monthly") {
-    const key = `${donor.id}:${cause.slug}`;
-    const sub = subscriptions.get(key) ?? { id: `sub_${alnum(14)}`, status: subscriptions.size % 6 === 4 ? "cancelled" : "active", paid_cycles: 0, started_at: created };
-    if (paid) sub.paid_cycles += 1;
-    sub.started_at = created < sub.started_at ? created : sub.started_at;
-    subscriptions.set(key, sub);
-    subscription_id = sub.id;
-  }
   payments.push({
     id: `${hex(8)}-${hex(4)}-4${hex(3)}-${hex(4)}-${hex(12)}`,
     txn: `TXN${String(48210 - i).padStart(6, "0")}`,
@@ -176,7 +162,6 @@ for (let i = 0; i < 240; i++) {
     is_anonymous: rand() < 0.08,
     cause,
     amount: pick([500, 500, 1000, 1000, 1500, 2000, 2500, 5000, 10000, 25000]),
-    frequency,
     outcome,
     order_id: `order_${alnum(14)}`,
     payment_id: outcome === "created" ? null : `pay_${alnum(14)}`,
@@ -184,7 +169,6 @@ for (let i = 0; i < 240; i++) {
     failure_reason: outcome === "failed" ? pick(failures) : "",
     created_at: created,
     paid_at: paid ? created : null,
-    subscription_id,
     receipt: paid
       ? {
           id: 5000 + i,
@@ -218,7 +202,7 @@ const enquiryRows: [string, string, string, string, Enquiry["status"]][] = [
   ["Karthik Raja", "", "Volunteer Application – Medical Support", "I am a registered nurse and want to assist in community health camps.\n\nArea of interest: Medical Support\n\nAvailability: Weekday mornings", "in_progress"],
   ["Rohan Gupta", "", "Volunteer Application – Elderly Care", "I am a social worker and can assist with recreational activities for elders.\n\nArea of interest: Elderly Care\n\nAvailability: Weekday evenings", "new"],
   ["Harini Krishnan", "Acme Ltd", "CSR partnership", "Our company would like to support the Elderly Care program this financial year. Who should we talk to?", "new"],
-  ["Sneha Pillai", "", "Change my monthly donation", "Please move my monthly donation from Education to Medical Support from next month.", "in_progress"],
+  ["Sneha Pillai", "", "Change my monthly donation", "Please move my donation from Education to Medical Support from next month.", "in_progress"],
   ["Joseph Thomas", "The Hindu", "Story on medical camps", "We're writing about rural medical camps and would like to visit one of yours.", "in_progress"],
   ["Neha Verma", "", "Donating children's books", "Can I drop off children's books at your Chennai office?", "resolved"],
   ["Imran Qureshi", "", "Payment failed twice", "My UPI payment failed twice yesterday. Was any money taken?", "resolved"],
@@ -343,6 +327,15 @@ function reconcile(date: string, id: string): ReconciliationRun {
 }
 const reconciliationRuns: ReconciliationRun[] = Array.from({ length: 30 }, (_, i) => reconcile(daysAgo(i + 1).slice(0, 10), `rec-${i + 1}`));
 
+// NEXT_PUBLIC_MOCK_EMPTY=true: start like a brand-new foundation, to see the empty states and the
+// welcome guide. Keeps the home page text and one account per role (Akshaya = Super Admin,
+// Priya = Staff) so both can sign in; everything else starts empty. Cleared in place because the
+// handlers below hold these arrays.
+if (MOCK_EMPTY) {
+  for (const list of [payments, enquiries, events, programs, gallery, team, auditLog, notificationLog, reconciliationRuns] as unknown[][]) list.length = 0;
+  users.splice(2);
+}
+
 // ---------------------------------------------------------------------------
 // Derived views
 // ---------------------------------------------------------------------------
@@ -372,17 +365,15 @@ function donationItem(p: Payment): DonationListItem {
   return {
     id: p.id, donor_name: visibleName(p), donor_email: visibleEmail(p), is_anonymous: p.is_anonymous,
     campaign_name: p.cause.name, campaign_slug: p.cause.slug, amount_inr: p.amount, refunded_inr: processedRefunds(p),
-    frequency: p.frequency, status: donationStatus(p), transaction_id: p.txn, receipt_number: p.receipt?.receipt_number ?? null,
+    status: donationStatus(p), transaction_id: p.txn, receipt_number: p.receipt?.receipt_number ?? null,
     created_at: p.created_at, paid_at: p.paid_at,
   };
 }
 
 function donationDetail(p: Payment): DonationDetail {
-  const sub = p.subscription_id ? [...subscriptions.values()].find((s) => s.id === p.subscription_id)! : null;
   const item = donationItem(p);
   return {
     ...item, donor_name: p.donor.full_name, donor_email: p.donor.email, donor: p.donor, receipt: p.receipt,
-    subscription: sub ? { id: sub.id, status: sub.status, paid_cycles: sub.paid_cycles } : null,
     transaction: { id: p.txn, razorpay_order_id: p.order_id, razorpay_payment_id: p.payment_id, method: p.method, status: TXN_STATUS[item.status], paid_at: p.paid_at },
   };
 }
@@ -434,10 +425,6 @@ function dashboardAlerts(me: MockUser, failed: Payment[]): NonNullable<Dashboard
   if (can(me.role, "donations.view") && failedWeek) {
     alerts.push({ kind: "payment_failed", tone: "danger", href: "/donations", title: `${failedWeek} payment${failedWeek === 1 ? "" : "s"} failed this week`, body: "Donors may need help finishing their gift. Check the failure reasons under Donations." });
   }
-  const halted = [...subscriptions.values()].filter((s) => s.status === "halted").length;
-  if (can(me.role, "subscriptions.manage") && halted) {
-    alerts.push({ kind: "subscription_halted", tone: "danger", href: "/subscriptions", title: `${halted} monthly donation${halted === 1 ? "" : "s"} stopped`, body: "Razorpay halted these after repeated failed charges. Ask the donor to update their payment method." });
-  }
   const waiting = enquiries.filter((e) => e.status === "new" && !/volunteer/i.test(e.subject));
   const oldest = waiting.map((e) => e.created_at).sort()[0];
   if (can(me.role, "enquiries.manage") && oldest && new Date(oldest).getTime() < now - 2 * 24 * HOUR) {
@@ -475,7 +462,6 @@ function dashboard(me: MockUser): DashboardStats {
       donations_inr: kpi((inMonth) => captured.filter((p) => inMonth(p.paid_at)).reduce((s, p) => s + p.amount - processedRefunds(p), 0)),
       donors: kpi((inMonth) => [...firstGift.values()].filter((d) => inMonth(d)).length),
       successful_transactions: kpi((inMonth) => captured.filter((p) => inMonth(p.paid_at)).length),
-      active_monthly: kpi((inMonth) => [...subscriptions.values()].filter((s) => s.status === "active" && inMonth(s.started_at)).length),
       // Superadmin dashboard KPI cards
       gross_inr: kpi((inMonth) => captured.filter((p) => inMonth(p.paid_at)).reduce((s, p) => s + p.amount, 0)),
       net_inr: kpi((inMonth) => captured.filter((p) => inMonth(p.paid_at)).reduce((s, p) => s + p.amount - processedRefunds(p), 0)),
@@ -819,13 +805,11 @@ const GUARDS: [RegExp, Capability][] = [
   // The overview's per-cause split is totals only, so staff may read it; every other report is Super Admin.
   [/^admin\/reports\/cause\/$/, "overview.totals"],
   [/^admin\/reports\//, "reports.view"],
-  [/^admin\/transactions\/[^/]+\/refunds\/$/, "transactions.refund"],
   [/^admin\/transactions\//, "transactions.view"],
   [/^admin\/receipts\/\d+\/resend\/$/, "donations.manage"],
   [/^admin\/donations\/export\/$/, "donations.export"],
   [/^admin\/(donations|receipts)\//, "donations.view"],
   [/^admin\/dashboard\//, "overview.totals"],
-  [/^admin\/subscriptions\//, "subscriptions.manage"],
   [/^admin\/reconciliation\//, "donations.manage"],
   [/^admin\/(notification-log|audit-log)\//, "logs.view"],
   [/^admin\/content\//, "content.manage"],
@@ -920,7 +904,6 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
       const item = donationItem(x);
       return (
         eq(query.status, item.status) &&
-        eq(query.frequency, x.frequency) &&
         eq(query.campaign__slug, x.cause.slug) &&
         between(x.created_at, query) &&
         matches(query.search, item.donor_name, item.donor_email, x.id, x.txn)
@@ -930,9 +913,9 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
   if (p === "admin/donations/export/") {
     const esc = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
     const lines = filteredDonations().map(donationItem).map((d) =>
-      [d.id, d.created_at.slice(0, 10), d.donor_name, d.donor_email, d.campaign_name, d.amount_inr, d.refunded_inr, d.frequency, d.status, d.transaction_id, d.receipt_number ?? ""].map(esc).join(","),
+      [d.id, d.created_at.slice(0, 10), d.donor_name, d.donor_email, d.campaign_name, d.amount_inr, d.refunded_inr, d.status, d.transaction_id, d.receipt_number ?? ""].map(esc).join(","),
     );
-    return file(["donation_id,date,donor,email,cause,amount_inr,refunded_inr,type,status,transaction,receipt", ...lines].join("\n"), "text/csv", "donations.csv");
+    return file(["donation_id,date,donor,email,cause,amount_inr,refunded_inr,status,transaction,receipt", ...lines].join("\n"), "text/csv", "donations.csv");
   }
   if ((m = p.match(/^admin\/donations\/([^/]+)\/$/))) {
     const found = findDonation(m[1]);
@@ -1129,30 +1112,6 @@ function route({ method, path, query = {}, body, token }: MockRequest): Response
       if (Object.keys(after).length) audit(me, "updated", kind, collection.name(rows[index]), before, after);
     }
     return json(rows[index]);
-  }
-
-  // --- Monthly donations -------------------------------------------------------------
-  if (p === "admin/subscriptions/") {
-    const list: Subscription[] = [...subscriptions.values()].map((s) => {
-      const first = payments.find((pay) => pay.subscription_id === s.id)!;
-      return {
-        id: s.id, donor_name: first.donor.full_name, donor_email: first.donor.email, campaign_name: first.cause.name, amount_inr: first.amount,
-        status: s.status as Subscription["status"], paid_cycles: s.paid_cycles, total_cycles: 0, razorpay_subscription_id: s.id,
-        created_at: s.started_at, cancelled_at: s.cancelled_at ?? null,
-      };
-    }).sort((a, b) => b.created_at.localeCompare(a.created_at));
-    const filtered = list.filter((s) => eq(query.status, s.status) && matches(query.search, s.donor_name, s.donor_email, s.razorpay_subscription_id));
-    return json(paginate(filtered, query));
-  }
-  if ((m = p.match(/^admin\/subscriptions\/([^/]+)\/cancel\/$/)) && method === "POST") {
-    const sub = [...subscriptions.values()].find((s) => s.id === m![1]);
-    if (!sub) return fail(404, "Not found.");
-    if (["cancelled", "completed"].includes(sub.status)) return fail(400, `Subscription is already ${sub.status}.`);
-    sub.status = "cancelled";
-    sub.cancelled_at = stamp();
-    const first = payments.find((pay) => pay.subscription_id === sub.id)!;
-    audit(me, "cancelled", "monthly donation", `${first.donor.full_name} · ${first.cause.name}`, { status: "active" }, { status: "cancelled" });
-    return ok("Subscription cancelled. Razorpay won't charge the donor again.");
   }
 
   // --- Reconciliation and logs ----------------------------------------------------------

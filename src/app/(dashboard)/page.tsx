@@ -1,30 +1,35 @@
 ﻿"use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
   ArrowRight,
   ArrowUpRight,
-  Baby,
+  Building2,
+  ChartColumn,
+  ChartPie,
   CircleX,
   FileText,
   HandHeart,
+  ImagePlus,
   Images,
   IndianRupee,
   LayoutGrid,
   Mail,
   Receipt,
   RefreshCw,
-  Repeat,
   ShieldCheck,
   TriangleAlert,
+  UserPlus,
   Users,
   UsersRound,
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { EmptyState, ErrorState, Eyebrow, LoadingState, PageHeader, StatCard } from "@/components/shared/page";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { WelcomeChecklist, type ChecklistStep } from "@/components/shared/welcome-checklist";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -39,6 +44,7 @@ import {
   volunteersApi,
 } from "@/lib/api/endpoints/admin";
 import { useSession } from "@/lib/auth/session";
+import { useOnboarding } from "@/lib/onboarding";
 import { cn } from "@/lib/utils";
 import {
   RANGE_LABEL,
@@ -52,6 +58,29 @@ import {
 } from "@/lib/format";
 import type { DashboardActivity, DashboardAlert, Kpi, VolunteerApp } from "@/types/api";
 
+const SHOWN = { is_active: "true", page: 1 };
+const HIDDEN = { is_active: "false", page: 1 };
+
+/**
+ * Programs and gallery counts for the Website card and the welcome guide. Both call this, and the
+ * shared query keys (under "content", which saving on the Programs/Gallery pages refreshes) mean one fetch.
+ */
+function useWebsiteContent(enabled: boolean) {
+  const programs = useQuery({ queryKey: ["content", "programs"], queryFn: contentApi.programs.list, enabled });
+  const photos = useQuery({ queryKey: ["content", "gallery", SHOWN], queryFn: () => contentApi.gallery.list(SHOWN), enabled });
+  const hidden = useQuery({ queryKey: ["content", "gallery", HIDDEN], queryFn: () => contentApi.gallery.list(HIDDEN), enabled });
+  return { programs, photos, hidden };
+}
+
+/**
+ * A guide step answered by data: the data decides; if it can't load, opening the step from the
+ * guide counts instead. undefined while loading.
+ */
+function stepDone(data: boolean | undefined, failed: boolean, visited: boolean): boolean | undefined {
+  if (data !== undefined) return data;
+  return failed ? visited : undefined;
+}
+
 export default function DashboardPage() {
   const { can, user } = useSession();
   const qc = useQueryClient();
@@ -59,11 +88,13 @@ export default function DashboardPage() {
   const d = dashboard.data;
 
   const showDonors = can("donations.view");       // Superadmin
-  const showVolunteers = can("volunteers.manage");  // Admin (Staff)
+  const showVolunteers = can("volunteers.manage") && !showDonors;  // Admin (Staff); Superadmin's view has no volunteers card
+  const showWebsite = can("content.manage");
   // Superadmin overview cards: GET admin/dashboard/stats/
   const stats = useQuery({ queryKey: ["dashboard", "stats"], queryFn: fetchOverviewStats, enabled: showDonors });
   const st = stats.data;
   const refreshing = (dashboard.isFetching && !!d) || (stats.isFetching && !!st);
+  const noDonationsYet = st ? st.successful_donations.value === 0 && st.donations_inr.value === 0 : undefined;
 
   // Volunteer applications — fetched separately for the admin dashboard card
   const volunteers = useQuery({
@@ -71,6 +102,81 @@ export default function DashboardPage() {
     queryFn: () => volunteersApi.list({ status: "", page: 1, search: "" }),
     enabled: showVolunteers,
   });
+  const website = useWebsiteContent(showWebsite);
+
+  // ── First sign-in welcome guide (per user, this browser) ──
+  const onboarding = useOnboarding(user?.id);
+  const steps: ChecklistStep[] = showDonors
+    ? [
+        {
+          id: "add-staff",
+          title: "Add a Staff member",
+          description: "Staff look after the website: programs, photos, text and volunteer applications.",
+          href: "/admins",
+          cta: "Add Staff",
+          icon: <UserPlus />,
+          done: stepDone(st && st.staff_members > 0, !!stats.error, onboarding.visited("add-staff")),
+        },
+        {
+          id: "foundation",
+          title: "Check the foundation's details",
+          description: "The foundation's name, contact email, phone, address and logo.",
+          href: "/settings?tab=foundation",
+          cta: "Open settings",
+          icon: <Building2 />,
+          done: onboarding.visited("foundation"),
+        },
+        {
+          id: "donations",
+          title: "See where donations arrive",
+          description: "Every gift made on the website's Donate page shows up on the Donations page.",
+          href: "/donations",
+          cta: "View donations",
+          icon: <HandHeart />,
+          done: stepDone(d && (d.kpis.successful_transactions.value > 0 || onboarding.visited("donations")), !!dashboard.error, onboarding.visited("donations")),
+        },
+      ]
+    : showWebsite
+    ? [
+        {
+          id: "program",
+          title: "Add your first program",
+          description: "Programs are the causes shown on the website, and the ones people can donate to.",
+          href: "/programs",
+          cta: "Add program",
+          icon: <LayoutGrid />,
+          done: stepDone(website.programs.data && website.programs.data.length > 0, !!website.programs.error, onboarding.visited("program")),
+        },
+        {
+          id: "gallery",
+          title: "Upload gallery photos",
+          description: "Photos appear on the website's Gallery page.",
+          href: "/gallery",
+          cta: "Upload photos",
+          icon: <ImagePlus />,
+          done: stepDone(
+            website.photos.data && website.hidden.data && website.photos.data.count + website.hidden.data.count > 0,
+            !!(website.photos.error || website.hidden.error),
+            onboarding.visited("gallery"),
+          ),
+        },
+        {
+          id: "site-text",
+          title: "Review the site text",
+          description: "The home page banner, About text and team members.",
+          href: "/site-text",
+          cta: "Edit site text",
+          icon: <FileText />,
+          done: onboarding.visited("site-text"),
+        },
+      ]
+    : [];
+  // Shown on the first visit only; closing it, or coming back later, hides it for good.
+  const showGuide = onboarding.ready && !onboarding.dismissed && onboarding.firstView && steps.length > 0;
+  const { markSeen } = onboarding;
+  useEffect(() => {
+    if (showGuide) markSeen();
+  }, [showGuide, markSeen]);
 
   function refresh() {
     for (const key of ["dashboard", "trend", "causes", "content", "volunteers"]) qc.invalidateQueries({ queryKey: [key] });
@@ -95,39 +201,43 @@ export default function DashboardPage() {
         }
       />
 
+      {showGuide && (
+        <WelcomeChecklist
+          name={user?.first_name}
+          intro={showDonors ? "Three quick steps to get the foundation's admin set up." : "Three quick steps to get the website ready for visitors."}
+          steps={steps}
+          onOpenStep={onboarding.markVisited}
+          onDismiss={onboarding.dismiss}
+        />
+      )}
+
       {/* ── SUPERADMIN view: children, staff, donors, donations ───────────── */}
       {showDonors && (
         <>
           {stats.error ? (
             <Card><ErrorState error={stats.error} onRetry={() => stats.refetch()} /></Card>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <SuperKpiCard
-                label="Total children"
-                icon={<Baby className="size-[18px]" />}
-                value={st ? (st.total_children?.value ?? "—") : undefined}
-                sub={st?.total_children?.label ?? "No children figure recorded"}
-              />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <SuperKpiCard
                 label="Staff members"
                 icon={<UsersRound className="size-[18px]" />}
                 value={st?.staff_members}
-                sub="Active Staff accounts"
+                sub={st?.staff_members === 0 ? <>No Staff yet. <Link href="/admins" className="font-medium text-orange hover:text-orange-dark">Add one</Link></> : "Active Staff accounts"}
                 format={formatNumber}
               />
               <SuperKpiCard
                 label="Active donors"
                 icon={<HandHeart className="size-[18px]" />}
                 value={st?.active_donors}
-                sub="Gave in the last 12 months"
+                sub={noDonationsYet ? "Donors appear once someone gives" : "Gave in the last 12 months"}
                 format={formatNumber}
               />
               <SuperKpiCard
                 label="Total donations"
                 icon={<IndianRupee className="size-[18px]" />}
                 value={st?.donations_inr.value}
-                sub="Raised all time, after refunds"
-                footer={st && (
+                sub={noDonationsYet ? "Gifts from the website's Donate page add up here" : "Raised all time, after refunds"}
+                footer={st && !noDonationsYet && (
                   <span className="text-xs text-muted-foreground">
                     <span className="font-semibold text-navy">{formatNumber(st.successful_donations.value)}</span> successful donations
                     <span className="mx-1.5 text-line">·</span>
@@ -141,11 +251,11 @@ export default function DashboardPage() {
           )}
 
           <div className="mt-6 grid gap-6 xl:grid-cols-3">
-            <DonationOverview className="xl:col-span-2" />
-            <AlertsCard alerts={d?.alerts} />
+            <DonationOverview className="xl:col-span-2" noDonationsYet={noDonationsYet} />
+            <AlertsCard alerts={d && (d.alerts ?? [])} error={dashboard.error} onRetry={() => dashboard.refetch()} />
           </div>
           <div className="mt-6 grid gap-6 xl:grid-cols-3">
-            <ActivityCard activity={d?.activity} className="xl:col-span-2" />
+            <ActivityCard activity={d && (d.activity ?? [])} error={dashboard.error} onRetry={() => dashboard.refetch()} className="xl:col-span-2" />
             <CauseAllocation />
           </div>
         </>
@@ -156,20 +266,32 @@ export default function DashboardPage() {
         <>
           {dashboard.error ? (
             <Card><ErrorState error={dashboard.error} onRetry={() => dashboard.refetch()} /></Card>
+          ) : d && [d.kpis.donations_inr, d.kpis.donors, d.kpis.successful_transactions].every((k) => k.value === 0) ? (
+            <Card>
+              <EmptyState
+                compact
+                icon={<HandHeart />}
+                title="No donations yet"
+                description="Funds received and supporters will show here as soon as people give through the website."
+              />
+            </Card>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <KpiCard label="Total funds received" icon={<HandHeart className="size-[18px]" />} kpi={d?.kpis.donations_inr} format={formatINR} />
               <KpiCard label="Unique supporters" icon={<UsersRound className="size-[18px]" />} kpi={d?.kpis.donors} format={formatNumber} />
               <KpiCard label="Successful payments" icon={<Receipt className="size-[18px]" />} kpi={d?.kpis.successful_transactions} format={formatNumber} />
-              <KpiCard label="Monthly donors" icon={<Repeat className="size-[18px]" />} kpi={d?.kpis.active_monthly} format={formatNumber} accent unit="active" />
             </div>
           )}
 
           <div className={cn("mt-6 grid gap-6", showVolunteers && "xl:grid-cols-3")}>
-            {can("content.manage") && <WebsiteCard className={showVolunteers ? "xl:col-span-2" : ""} />}
+            {showWebsite && <WebsiteCard content={website} className={showVolunteers ? "xl:col-span-2" : ""} />}
 
             {showVolunteers && (
-              <VolunteersCard volunteers={volunteers.data?.results ?? []} loading={volunteers.isLoading} />
+              <VolunteersCard
+                volunteers={volunteers.data?.results}
+                error={volunteers.error}
+                onRetry={() => volunteers.refetch()}
+              />
             )}
           </div>
         </>
@@ -193,7 +315,7 @@ function SuperKpiCard({
   icon: React.ReactNode;
   /** A number to format, or text shown as is (e.g. "400+"). Undefined while loading. */
   value?: number | string;
-  sub: string;
+  sub: React.ReactNode;
   footer?: React.ReactNode;
   format?: (n: number) => string;
   accent?: boolean;
@@ -263,7 +385,7 @@ function ViewAll({ href }: { href: string }) {
 
 // ─── Staff — Volunteer Applications card ────────────────────────────────────
 
-function VolunteersCard({ volunteers, loading }: { volunteers: VolunteerApp[]; loading: boolean }) {
+function VolunteersCard({ volunteers, error, onRetry }: { volunteers?: VolunteerApp[]; error: unknown; onRetry: () => void }) {
   function parseArea(subject: string) {
     const m = subject.match(/Volunteer Application\s*[–-]\s*(.+)/i);
     return m ? m[1].trim() : "General";
@@ -274,12 +396,19 @@ function VolunteersCard({ volunteers, loading }: { volunteers: VolunteerApp[]; l
       <CardHeader>
         <CardTitle>Volunteer applications</CardTitle>
         <CardDescription>Newest applicants waiting for a response.</CardDescription>
-        <CardAction><ViewAll href="/volunteers" /></CardAction>
+        {!!volunteers?.length && <CardAction><ViewAll href="/volunteers" /></CardAction>}
       </CardHeader>
-      {loading ? (
+      {error ? (
+        <ErrorState error={error} onRetry={onRetry} />
+      ) : !volunteers ? (
         <LoadingState />
       ) : volunteers.length === 0 ? (
-        <EmptyState icon={<Users className="size-6" />} title="No applications yet" description="Volunteer applications from the website will appear here." />
+        <EmptyState
+          compact
+          icon={<Users />}
+          title="No applications yet"
+          description="When someone fills in the Get Involved form on the website, their application lands here."
+        />
       ) : (
         <ul className="space-y-2.5 px-5 pb-5 sm:px-6">
           {volunteers.slice(0, 5).map((v) => (
@@ -308,16 +437,26 @@ function VolunteersCard({ volunteers, loading }: { volunteers: VolunteerApp[]; l
 
 // ─── Staff — Website status card ────────────────────────────────────────────
 
-function WebsiteCard({ className }: { className?: string }) {
-  const programs = useQuery({ queryKey: ["content", "programs"], queryFn: contentApi.programs.list });
-  const shown = { is_active: "true", page: 1 };
-  const hiddenQ = { is_active: "false", page: 1 };
-  const photos = useQuery({ queryKey: ["content", "gallery", shown], queryFn: () => contentApi.gallery.list(shown) });
-  const hidden = useQuery({ queryKey: ["content", "gallery", hiddenQ], queryFn: () => contentApi.gallery.list(hiddenQ) });
+function WebsiteCard({ content, className }: { content: ReturnType<typeof useWebsiteContent>; className?: string }) {
+  const { programs, photos, hidden } = content;
   const live = programs.data?.filter((p) => p.is_active).length;
-  const tiles = [
-    { href: "/programs", icon: LayoutGrid, label: "Programs live", value: programs.data && `${live} of ${programs.data.length}` },
-    { href: "/gallery", icon: Images, label: "Photos on the site", value: photos.data?.count, note: hidden.data?.count ? `${hidden.data.count} hidden` : undefined },
+  const noPhotos = photos.data && hidden.data && photos.data.count + hidden.data.count === 0;
+  const failed = "Couldn't load. Refresh to try again.";
+  const tiles: { href: string; icon: typeof LayoutGrid; label: string; value: React.ReactNode; note?: string }[] = [
+    {
+      href: "/programs",
+      icon: LayoutGrid,
+      label: "Programs live",
+      value: programs.error ? "—" : programs.data && `${live} of ${programs.data.length}`,
+      note: programs.error ? failed : programs.data?.length === 0 ? "None yet. Add your first program" : undefined,
+    },
+    {
+      href: "/gallery",
+      icon: Images,
+      label: "Photos on the site",
+      value: photos.error ? "—" : photos.data?.count,
+      note: photos.error ? failed : noPhotos ? "None yet. Upload some photos" : hidden.data?.count ? `${hidden.data.count} hidden` : undefined,
+    },
     { href: "/site-text", icon: FileText, label: "Home & About text", value: "Edit", note: "Banner, About text, team" },
   ];
   return (
@@ -342,7 +481,7 @@ function WebsiteCard({ className }: { className?: string }) {
 
 // ─── Superadmin — Important alerts ───
 
-function AlertsCard({ alerts }: { alerts?: DashboardAlert[] }) {
+function AlertsCard({ alerts, error, onRetry }: { alerts?: DashboardAlert[]; error: unknown; onRetry: () => void }) {
   return (
     <Card>
       <CardHeader>
@@ -350,10 +489,12 @@ function AlertsCard({ alerts }: { alerts?: DashboardAlert[] }) {
         <CardDescription>Things that need someone&apos;s attention</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {!alerts ? (
+        {error ? (
+          <ErrorState error={error} onRetry={onRetry} />
+        ) : !alerts ? (
           Array.from({ length: 3 }, (_, i) => <Skeleton key={i} className="h-16 w-full" />)
         ) : !alerts.length ? (
-          <EmptyState icon={<ShieldCheck className="size-6" />} title="All clear" description="No failed payments, stopped monthly donations or unanswered enquiries." />
+          <EmptyState compact icon={<ShieldCheck />} title="All clear" description="No failed payments or unanswered enquiries." />
         ) : (
           alerts.map((a) => (
             <Link
@@ -385,7 +526,17 @@ const ACTIVITY_ICON: Record<DashboardActivity["kind"], { icon: React.ReactNode; 
   enquiry: { icon: <Mail className="size-4" />, tone: "bg-navy-soft text-navy" },
 };
 
-function ActivityCard({ activity, className }: { activity?: DashboardActivity[]; className?: string }) {
+function ActivityCard({
+  activity,
+  error,
+  onRetry,
+  className,
+}: {
+  activity?: DashboardActivity[];
+  error: unknown;
+  onRetry: () => void;
+  className?: string;
+}) {
   return (
     <Card className={className}>
       <CardHeader>
@@ -393,10 +544,17 @@ function ActivityCard({ activity, className }: { activity?: DashboardActivity[];
         <CardDescription>Latest donations, failed payments and enquiries</CardDescription>
       </CardHeader>
       <CardContent>
-        {!activity ? (
+        {error ? (
+          <ErrorState error={error} onRetry={onRetry} />
+        ) : !activity ? (
           <div className="space-y-3">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-11 w-full" />)}</div>
         ) : !activity.length ? (
-          <EmptyState title="Nothing yet" description="Donations and enquiries will appear here as they come in." />
+          <EmptyState
+            compact
+            icon={<Activity />}
+            title="Nothing yet"
+            description="Donations, failed payments and enquiries from the website will appear here as they come in."
+          />
         ) : (
           <ul className="divide-y divide-border">
             {activity.map((a, i) => (
@@ -422,7 +580,7 @@ function ActivityCard({ activity, className }: { activity?: DashboardActivity[];
 
 // ─── Superadmin — Monthly donations chart ──────────────────────────────────────
 
-function DonationOverview({ className }: { className?: string }) {
+function DonationOverview({ className, noDonationsYet }: { className?: string; noDonationsYet?: boolean }) {
   const [preset, setPreset] = useState<RangePreset | "custom">("12m");
   const [custom, setCustom] = useState(() => presetRange("6m"));
   const range = preset === "custom" ? custom : presetRange(preset);
@@ -461,7 +619,15 @@ function DonationOverview({ className }: { className?: string }) {
         ) : !trend.data ? (
           <Skeleton className="h-80 w-full" />
         ) : count === 0 ? (
-          <EmptyState title="No donations in this period" description="Try a longer date range." />
+          noDonationsYet ? (
+            <EmptyState
+              icon={<ChartColumn />}
+              title="No donations yet"
+              description="Once people give through the website's Donate page, each month's total is charted here."
+            />
+          ) : (
+            <EmptyState icon={<ChartColumn />} title="No donations in this period" description="Try a longer date range." />
+          )
         ) : (
           <>
             <div className="flex flex-wrap items-end justify-between gap-3">
@@ -522,7 +688,12 @@ function CauseAllocation() {
         ) : !report.data ? (
           <div className="space-y-5 pt-2">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-8 w-full" />)}</div>
         ) : total === 0 ? (
-          <EmptyState title="No donations this year yet" />
+          <EmptyState
+            compact
+            icon={<ChartPie />}
+            title="No donations this year yet"
+            description="Each program's share of this financial year's donations will show here."
+          />
         ) : (
           <>
             <div className="rounded-control bg-page/70 p-4">

@@ -1,7 +1,7 @@
 # Bridge of Hope Admin
 
-Super Admin dashboard for Bridge of Hope Foundation: donations, Razorpay transactions and
-refunds, contact enquiries, reports, administrator accounts and settings. Next.js 16 (App
+Super Admin dashboard for Bridge of Hope Foundation: donations, Razorpay transactions,
+contact enquiries, reports, administrator accounts and settings. Next.js 16 (App
 Router) + TypeScript + Tailwind v4, built to talk to the Django API in `bridge-of-hope-backend`.
 
 ## Run it
@@ -21,8 +21,8 @@ of these emails (there are no passwords), then enter `000000` as the emailed cod
 | `rathinamakshaya4@gmail.com` | Super Admin |
 | `priya@bridgeofhope.example` | Admin |
 
-Changes you make last until the page reloads. Refunds stay pending for about 8 seconds and then
-confirm, standing in for Razorpay's `refund.processed` webhook.
+Changes you make last until the page reloads. Refunds aren't made here; they're issued in the
+Razorpay dashboard and reach the backend through its `refund.processed` webhook.
 
 The real API doesn't yet have the roles and several endpoints this dashboard uses.
 `docs/backend-contract.md` lists every change and new endpoint. Once they're built, set
@@ -35,7 +35,7 @@ The real API doesn't yet have the roles and several endpoints this dashboard use
 | Dashboard | ✓ | ✓ |
 | Admin Management | ✓ | |
 | Donations | manage | manage |
-| Transactions | refund | view |
+| Transactions | view | view |
 | Contact Enquiries | ✓ | ✓ |
 | Reports | ✓ | ✓ |
 | Settings | + foundation | profile |

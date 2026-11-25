@@ -13,7 +13,6 @@ import type {
   NotificationLogEntry,
   Program,
   ReconciliationRun,
-  Subscription,
   TeamMember,
   DonationDetail,
   DonationListItem,
@@ -56,7 +55,7 @@ export const donationsApi = {
 
 export const receiptsApi = {
   download: (id: number, receiptNumber: string) =>
-    download(`admin/receipts/${id}/download/`, undefined, `${receiptNumber.replace(/\//g, "-")}.pdf`),
+    download(`admin/receipts/${id}/download/`, undefined, `${receiptNumber.replace(/\//g, "-")}.html`),
   resend: (id: number) => api<ActionResult>(`admin/receipts/${id}/resend/`, { method: "POST" }),
 };
 
@@ -174,14 +173,8 @@ export const contentApi = {
 };
 
 // ---------------------------------------------------------------------------
-// Super Admin: monthly donations, reconciliation, logs
+// Super Admin: reconciliation, logs
 // ---------------------------------------------------------------------------
-
-export const subscriptionsApi = {
-  list: (query: Query) => api<Paginated<Subscription>>("admin/subscriptions/", { query }),
-  /** Cancels at Razorpay first, so the donor stops being charged. */
-  cancel: (id: string) => api<ActionResult>(`admin/subscriptions/${id}/cancel/`, { method: "POST" }),
-};
 
 export const reconciliationApi = {
   list: (query: Query) => api<Paginated<ReconciliationRun>>("admin/reconciliation/", { query }),

@@ -61,8 +61,8 @@ export default function EnquiriesPage() {
           rowLabel={(e) => `Open enquiry from ${e.full_name}: ${e.subject}`}
           empty={
             status || search
-              ? { title: "No enquiries match", description: "Try another status or search." }
-              : { title: "No enquiries yet", description: "Messages from the website contact form will appear here." }
+              ? { icon: <Mail />, title: "No enquiries match", description: "Try another status or search." }
+              : { icon: <Mail />, title: "No enquiries yet", description: "Messages sent from the website's Contact page will appear here." }
           }
           columns={[
             {

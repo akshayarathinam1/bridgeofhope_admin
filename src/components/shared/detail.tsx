@@ -130,8 +130,8 @@ export function ImageUpload({
   );
 }
 
-/** Avatar initials and name; anonymous donors are shown in italics, monthly ones flagged. */
-export function DonorCell({ name, anonymous, monthly }: { name: string; anonymous: boolean; monthly?: boolean }) {
+/** Avatar initials and name; anonymous donors are shown in italics. */
+export function DonorCell({ name, anonymous }: { name: string; anonymous: boolean }) {
   return (
     <span className="flex items-center gap-3">
       <Avatar aria-hidden className="after:hidden">
@@ -139,7 +139,6 @@ export function DonorCell({ name, anonymous, monthly }: { name: string; anonymou
       </Avatar>
       <span className="leading-tight">
         <span className={cn("block font-medium", anonymous && "italic text-muted-foreground")}>{name}</span>
-        {monthly && <span className="text-[10.5px] font-semibold uppercase tracking-wide text-orange">Monthly</span>}
       </span>
     </span>
   );
