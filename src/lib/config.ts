@@ -1,13 +1,17 @@
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1").replace(/\/$/, "");
 
+/** "true"/"false" from the env var; when unset, sample data only in development, never in a production build. */
+const flag = (value: string | undefined) =>
+  value === undefined || value === "" ? process.env.NODE_ENV !== "production" : value === "true";
+
 /** When true, every dashboard API call is answered from in-memory sample data (src/lib/api/mocks) — no backend needed. */
-export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS !== "false";
+export const USE_MOCKS = flag(process.env.NEXT_PUBLIC_USE_MOCKS);
 
 /**
  * When true, sign-in and everything under auth/ (login, 2FA, /me, refresh, logout) runs on sample
  * data, separately from USE_MOCKS. Defaults to USE_MOCKS when not set.
  */
-export const MOCK_AUTH = (process.env.NEXT_PUBLIC_MOCK_AUTH ?? process.env.NEXT_PUBLIC_USE_MOCKS) !== "false";
+export const MOCK_AUTH = flag(process.env.NEXT_PUBLIC_MOCK_AUTH ?? process.env.NEXT_PUBLIC_USE_MOCKS);
 
 /**
  * With USE_MOCKS off, path prefixes the Django API doesn't serve yet, still answered from sample

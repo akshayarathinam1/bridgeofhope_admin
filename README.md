@@ -12,7 +12,8 @@ npm install
 npm run dev
 ```
 
-With `NEXT_PUBLIC_USE_MOCKS=true` (the default) every request is answered by an in-memory
+With `NEXT_PUBLIC_USE_MOCKS=true` (the default in `npm run dev` only; a production build never
+uses sample data unless this is set to `true`) every request is answered by an in-memory
 sample backend (`src/lib/api/mocks/backend.ts`) and no Django server is needed. Sign in with one
 of these emails (there are no passwords), then enter `000000` as the emailed code:
 
