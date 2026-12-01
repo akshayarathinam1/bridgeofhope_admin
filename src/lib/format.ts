@@ -29,7 +29,9 @@ export const initialsOf = (name: string) =>
 /** Short, readable form of a donation UUID; search accepts it too. */
 export const shortId = (id: string) => id.slice(0, 8).toUpperCase();
 
-export const METHOD_LABEL: Record<PaymentMethod, string> = { upi: "UPI", card: "Card", netbanking: "Net banking", wallet: "Wallet" };
+export const METHOD_LABEL: Record<PaymentMethod | "bank_transfer", string> = {
+  upi: "UPI", card: "Card", netbanking: "Net banking", wallet: "Wallet", bank_transfer: "Bank transfer",
+};
 
 // ---------------------------------------------------------------------------
 // Date ranges (YYYY-MM-DD, local time)

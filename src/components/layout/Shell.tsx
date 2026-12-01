@@ -41,7 +41,7 @@ import {
 } from "@/components/ui/sidebar";
 import { enquiriesApi, notificationsApi, volunteersApi } from "@/lib/api/endpoints/admin";
 import { useSession } from "@/lib/auth/session";
-import { USE_MOCKS } from "@/lib/config";
+import { LIVE_REFETCH_MS, USE_MOCKS } from "@/lib/config";
 import { timeAgo } from "@/lib/format";
 import { useAction, useOnline } from "@/lib/hooks";
 import { NAV_GROUPS, canAccess, findNavItem, navFor, type NavItem } from "@/lib/nav";
@@ -67,6 +67,8 @@ export function Shell({ children }: { children: ReactNode }) {
     queryKey: ["enquiries", NEW_ENQUIRIES],
     queryFn: () => enquiriesApi.list(NEW_ENQUIRIES),
     enabled: status === "authenticated" && can("enquiries.manage"),
+    // Poll so messages sent from the website's Contact page show up without a reload.
+    refetchInterval: LIVE_REFETCH_MS,
   });
   // Same key as the volunteers page's "New" tab, so the badge updates with it.
   const newVolunteers = useQuery({

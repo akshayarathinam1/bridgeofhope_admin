@@ -39,7 +39,9 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
-  reactCompiler: true,
+  // The compiler runs through Babel worker processes that run out of memory on this machine
+  // during dev, so it is only on for production builds.
+  reactCompiler: !isDev,
   experimental: {
     // Dashboard pages are client components that load data only after the browser restores
     // the session, so they can never render instantly. Validate only segments that opt in.

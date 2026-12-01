@@ -18,6 +18,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { enquiriesApi } from "@/lib/api/endpoints/admin";
+import { LIVE_REFETCH_MS } from "@/lib/config";
 import { formatDate, formatDateTime, initialsOf } from "@/lib/format";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 import { useAction, useOpenParam } from "@/lib/hooks";
@@ -33,7 +34,8 @@ export default function EnquiriesPage() {
   const [openId, setOpenId] = useOpenParam();
 
   const query = { page, status, search };
-  const list = useQuery({ queryKey: ["enquiries", query], queryFn: () => enquiriesApi.list(query), placeholderData: keepPreviousData });
+  // Poll so messages sent from the website's Contact page appear without a reload.
+  const list = useQuery({ queryKey: ["enquiries", query], queryFn: () => enquiriesApi.list(query), placeholderData: keepPreviousData, refetchInterval: LIVE_REFETCH_MS });
   const onSearch = useCallback((q: string) => {
     setSearch(q);
     setPage(1);

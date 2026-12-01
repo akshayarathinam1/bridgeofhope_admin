@@ -25,7 +25,14 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (status === "authenticated") router.replace("/");
+    // Next keeps this page's state after navigating away, so start from the email step after sign-out.
+    if (status === "anonymous") {
+      setChallenge(null);
+      setBusy(false);
+    }
   }, [status, router]);
+
+  const signedIn = status === "authenticated";
 
   async function onEmail(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -51,12 +58,11 @@ export default function LoginPage() {
     setNotice(null);
     try {
       const user = await verifyCode(challenge, code);
-      // Next keeps this page's state after navigating away, so reset to the email step for the next sign-in.
-      setChallenge(null);
+      // Stay busy on the code step until the dashboard opens, instead of flashing the email form.
       signIn(user);
+      router.replace("/");
     } catch (err) {
       setError(errorMessage(err));
-    } finally {
       setBusy(false);
     }
   }
@@ -123,7 +129,7 @@ export default function LoginPage() {
               )}
               {notice && <p role="status" className="text-sm text-success">{notice}</p>}
               {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-              <SubmitButton busy={busy}>Verify and sign in</SubmitButton>
+              <SubmitButton busy={busy || signedIn}>{signedIn ? "Opening dashboard…" : "Verify and sign in"}</SubmitButton>
               <div className="flex justify-between">
                 <Button type="button" variant="link" size="sm" className="h-auto px-0 font-normal text-muted-foreground hover:text-navy" onClick={() => { setChallenge(null); setError(null); setNotice(null); }}>
                   Back

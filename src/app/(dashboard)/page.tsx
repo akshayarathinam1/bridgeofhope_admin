@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { EmptyState, ErrorState, Eyebrow, LoadingState, PageHeader, StatCard } from "@/components/shared/page";
+import { LIVE_REFETCH_MS } from "@/lib/config";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { WelcomeChecklist, type ChecklistStep } from "@/components/shared/welcome-checklist";
 import { Button } from "@/components/ui/button";
@@ -84,7 +85,8 @@ function stepDone(data: boolean | undefined, failed: boolean, visited: boolean):
 export default function DashboardPage() {
   const { can, user } = useSession();
   const qc = useQueryClient();
-  const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: fetchDashboard });
+  // Poll so new enquiries, donations and alerts from the website appear without a reload.
+  const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: fetchDashboard, refetchInterval: LIVE_REFETCH_MS });
   const d = dashboard.data;
 
   const showDonors = can("donations.view");       // Superadmin

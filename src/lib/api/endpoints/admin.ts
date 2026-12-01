@@ -51,6 +51,12 @@ export const donationsApi = {
   list: (query: Query) => api<Paginated<DonationListItem>>("admin/donations/", { query }),
   get: (id: string) => api<DonationDetail>(`admin/donations/${id}/`),
   exportCsv: (query: Query) => download("admin/donations/export/", query, "donations.csv"),
+  /** Confirm a manual bank transfer arrived: marks it paid and emails the 80G receipt. */
+  markPaid: (id: string, bank_reference?: string) =>
+    api<DonationDetail>(`admin/donations/${id}/mark-paid/`, { method: "POST", body: { bank_reference: bank_reference ?? "" } }),
+  /** A bank-transfer pledge whose money never arrived. */
+  markFailed: (id: string, reason: string) =>
+    api<DonationDetail>(`admin/donations/${id}/mark-failed/`, { method: "POST", body: { reason } }),
 };
 
 export const receiptsApi = {

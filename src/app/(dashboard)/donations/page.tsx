@@ -1,13 +1,15 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { CalendarDays, Download, FileDown, HandHeart, HeartHandshake, RotateCcw, Send, ShieldCheck, UsersRound, X } from "lucide-react";
+import { Ban, Banknote, CalendarDays, CircleCheck, Download, FileDown, HandHeart, HeartHandshake, RotateCcw, Send, ShieldCheck, UsersRound, X } from "lucide-react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { DataTable, Pagination } from "@/components/shared/data-table";
 import { DetailList, DetailSection, DonorCell } from "@/components/shared/detail";
 import { DateRange, FilterBar, SearchInput } from "@/components/shared/filters";
-import { DetailSheet } from "@/components/shared/overlays";
+import { FormField } from "@/components/shared/form-field";
+import { ConfirmDialog, DetailSheet } from "@/components/shared/overlays";
+import { Input } from "@/components/ui/input";
 import { ErrorState, Eyebrow, LoadingState, PageHeader, StatCard } from "@/components/shared/page";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -21,10 +23,13 @@ import { CAUSES } from "@/lib/causes";
 import { METHOD_LABEL, formatDate, formatDateTime, formatINR, formatNumber, shortId } from "@/lib/format";
 import { showError, useAction, useMediaQuery, useOpenParam } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
-import type { DonationDetail as Donation, DonationStatus } from "@/types/api";
+import { BANK_TRANSFER, type DonationDetail as Donation, type DonationListItem, type DonationStatus } from "@/types/api";
 
 const STATUSES: [DonationStatus, string][] = [["paid", "Paid"], ["created", "Pending"], ["failed", "Failed"], ["refunded", "Refunded"], ["partially_refunded", "Part refunded"]];
-const NO_FILTERS = { search: "", from_date: "", to_date: "", campaign__slug: "", status: "" };
+const NO_FILTERS = { search: "", from_date: "", to_date: "", campaign__slug: "", status: "", payment_method: "" };
+
+const isPendingTransfer = (d: Pick<DonationListItem, "payment_method" | "status"> | undefined) =>
+  d?.payment_method === BANK_TRANSFER && d.status === "created";
 
 export default function DonationsPage() {
   const { can } = useSession();
@@ -80,7 +85,7 @@ export default function DonationsPage() {
 
       <Card className="mt-6">
         <FilterBar>
-          <SearchInput key={resetKey} onSearch={onSearch} label="Search donations" placeholder="Search by donor name, email or donation ID" />
+          <SearchInput key={resetKey} onSearch={onSearch} label="Search donations" placeholder="Search by donor, email, donation ID, reference code or UTR" />
           <NativeSelect aria-label="Cause" value={filters.campaign__slug} onChange={(e) => update({ campaign__slug: e.target.value })} className="sm:w-48">
             <NativeSelectOption value="">All causes</NativeSelectOption>
             {CAUSES.map((c) => <NativeSelectOption key={c.slug} value={c.slug}>{c.name}</NativeSelectOption>)}
@@ -88,6 +93,10 @@ export default function DonationsPage() {
           <NativeSelect aria-label="Payment status" value={filters.status} onChange={(e) => update({ status: e.target.value })} className="sm:w-40">
             <NativeSelectOption value="">All statuses</NativeSelectOption>
             {STATUSES.map(([value, label]) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}
+          </NativeSelect>
+          <NativeSelect aria-label="Payment method" value={filters.payment_method} onChange={(e) => update({ payment_method: e.target.value })} className="sm:w-40">
+            <NativeSelectOption value="">All methods</NativeSelectOption>
+            <NativeSelectOption value={BANK_TRANSFER}>Bank transfer</NativeSelectOption>
           </NativeSelect>
           <DateRange from={filters.from_date} to={filters.to_date} onChange={(from_date, to_date) => update({ from_date, to_date })} />
         </FilterBar>
@@ -140,7 +149,20 @@ export default function DonationsPage() {
               },
               { header: "Cause", className: squeeze, cell: (d) => <span className="rounded-md bg-page px-2 py-1 text-xs font-medium">{d.campaign_name}</span> },
               { header: "Date", className: squeeze, cell: (d) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(d.created_at)}</span> },
-              { header: "Status", cell: (d) => <StatusBadge status={d.status} /> },
+              {
+                header: "Status",
+                cell: (d) => (
+                  <span className="flex flex-col items-start gap-1">
+                    <StatusBadge status={d.status} />
+                    {d.payment_method === BANK_TRANSFER && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                        <Banknote className="size-3" aria-hidden />
+                        Bank transfer{isPendingTransfer(d) && " · to confirm"}
+                      </span>
+                    )}
+                  </span>
+                ),
+              },
               { header: "", hideOnMobile: true, className: docked ? "hidden" : undefined, cell: () => <span className="text-[13px] font-medium text-orange">View</span> },
             ]}
           />
@@ -176,7 +198,8 @@ const useDonation = (id: string) =>
     queryFn: () => donationsApi.get(id),
     refetchInterval: (q) => {
       const d = q.state.data;
-      const waiting = d?.status === "created" || (d?.status === "paid" && d.receipt?.status !== "sent");
+      // A pending bank transfer only changes when a person acts, so it is not polled.
+      const waiting = (d?.status === "created" && !isPendingTransfer(d)) || (d?.status === "paid" && d.receipt?.status !== "sent");
       return waiting ? LIVE_REFETCH_MS : false;
     },
   });
@@ -272,17 +295,40 @@ function DonationDetail({ id }: { id: string }) {
         />
       </DetailSection>
 
-      <DetailSection title="Transaction">
-        <DetailList
-          items={[
-            { label: "Transaction ID", value: d.transaction.id },
-            { label: "Payment status", value: <StatusBadge status={d.transaction.status} /> },
-            { label: "Razorpay payment ID", value: d.transaction.razorpay_payment_id ?? "Not paid yet" },
-            { label: "Razorpay order ID", value: d.transaction.razorpay_order_id },
-            { label: "Method", value: d.transaction.method ? METHOD_LABEL[d.transaction.method] : "—" },
-          ]}
-        />
-      </DetailSection>
+      {d.payment_method === BANK_TRANSFER ? (
+        <DetailSection title="Bank transfer">
+          <DetailList
+            items={[
+              { label: "Reference code", value: <span className="font-mono font-semibold">{d.transaction.reference_code || "—"}</span> },
+              { label: "Payment status", value: <StatusBadge status={d.transaction.status} /> },
+              {
+                label: "UTR / transaction ID",
+                value: d.transaction.bank_reference
+                  ? <span className="font-mono">{d.transaction.bank_reference}</span>
+                  : isPendingTransfer(d) ? "Add it when you mark this as paid (optional)" : "—",
+                wide: true,
+              },
+              ...(d.transaction.bank_reference_submitted_at
+                ? [{ label: "UTR submitted", value: formatDateTime(d.transaction.bank_reference_submitted_at) }]
+                : []),
+              ...(d.transaction.failure_reason ? [{ label: "Reason", value: d.transaction.failure_reason, wide: true }] : []),
+            ]}
+          />
+          {isPendingTransfer(d) && <BankTransferActions donation={d} />}
+        </DetailSection>
+      ) : (
+        <DetailSection title="Transaction">
+          <DetailList
+            items={[
+              { label: "Transaction ID", value: d.transaction.id },
+              { label: "Payment status", value: <StatusBadge status={d.transaction.status} /> },
+              { label: "Razorpay payment ID", value: d.transaction.razorpay_payment_id || "Not paid yet" },
+              { label: "Razorpay order ID", value: d.transaction.razorpay_order_id || "—" },
+              { label: "Method", value: d.transaction.method ? METHOD_LABEL[d.transaction.method] : "—" },
+            ]}
+          />
+        </DetailSection>
+      )}
 
       {d.refunded_inr > 0 && (
         <p className="rounded-control border-l-[3px] border-orange bg-page/70 px-3 py-2 text-[13px] text-muted-foreground">
@@ -292,6 +338,70 @@ function DonationDetail({ id }: { id: string }) {
 
       <ReceiptSection donation={d} />
     </div>
+  );
+}
+
+/** Confirm or reject a pending bank transfer once it has been checked against the bank statement. */
+function BankTransferActions({ donation }: { donation: Donation }) {
+  const { can } = useSession();
+  const [dialog, setDialog] = useState<"paid" | "failed" | null>(null);
+  const [utr, setUtr] = useState(donation.transaction.bank_reference ?? "");
+  const [reason, setReason] = useState("");
+  const invalidate = [["donation", donation.id], ["donations"], ["dashboard"]];
+  const markPaid = useAction(() => donationsApi.markPaid(donation.id, utr.trim()), {
+    invalidate,
+    success: "Marked as paid. The 80G receipt is being emailed to the donor.",
+  });
+  const markFailed = useAction(() => donationsApi.markFailed(donation.id, reason.trim()), {
+    invalidate,
+    success: "Marked as failed.",
+  });
+
+  if (!can("donations.manage")) {
+    return <p className="mt-4 text-[13px] text-muted-foreground">A Super Admin confirms bank transfers once the money shows in the bank statement.</p>;
+  }
+
+  return (
+    <>
+      <p className="mt-4 rounded-control border-l-[3px] border-orange bg-page/70 px-3 py-2 text-[13px] text-muted-foreground">
+        Find a credit of <span className="font-semibold text-navy">{formatINR(donation.amount_inr)}</span> in the bank statement whose
+        remarks show <span className="font-mono font-semibold text-navy">{donation.transaction.reference_code}</span>.
+        If the remarks are missing, match by amount, date and the sender name {donation.donor.full_name}.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => setDialog("paid")}><CircleCheck /> Mark as paid</Button>
+        <Button size="sm" variant="outline" onClick={() => setDialog("failed")}><Ban /> Mark as failed</Button>
+      </div>
+
+      <ConfirmDialog
+        open={dialog === "paid"}
+        title="Confirm this bank transfer?"
+        message={<>This marks the {formatINR(donation.amount_inr)} donation from {donation.donor.full_name} as paid, adds it to the cause total and emails the 80G receipt to {donation.donor.email}. This can&apos;t be undone here.</>}
+        confirmLabel="Mark as paid"
+        danger={false}
+        loading={markPaid.isPending}
+        onConfirm={() => markPaid.mutate(undefined, { onSuccess: () => setDialog(null) })}
+        onClose={() => setDialog(null)}
+      >
+        <FormField label="UTR seen in the bank statement (optional)">
+          <Input value={utr} onChange={(e) => setUtr(e.target.value)} placeholder="e.g. 412345678901" autoComplete="off" className="font-mono" />
+        </FormField>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={dialog === "failed"}
+        title="Mark this transfer as failed?"
+        message="Use this when the money never arrived. The donation stays in the list as Failed and no receipt is sent."
+        confirmLabel="Mark as failed"
+        loading={markFailed.isPending}
+        onConfirm={() => reason.trim() && markFailed.mutate(undefined, { onSuccess: () => setDialog(null) })}
+        onClose={() => setDialog(null)}
+      >
+        <FormField label="Reason">
+          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. No transfer received after 7 days" maxLength={500} />
+        </FormField>
+      </ConfirmDialog>
+    </>
   );
 }
 
@@ -305,7 +415,11 @@ function ReceiptSection({ donation }: { donation: Donation }) {
   return (
     <DetailSection title="80G receipt">
       {!r ? (
-        <p className="text-[13px] text-muted-foreground">There&apos;s no receipt yet. Receipts are created once a payment is captured.</p>
+        <p className="text-[13px] text-muted-foreground">
+          {isPendingTransfer(donation)
+            ? "There's no receipt yet. It is created and emailed when you mark this transfer as paid."
+            : "There's no receipt yet. Receipts are created once a payment is captured."}
+        </p>
       ) : (
         <>
           <DetailList

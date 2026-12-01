@@ -158,7 +158,15 @@ export interface DonationListItem {
   receipt_number: string | null;
   created_at: string;
   paid_at: string | null;
+  /** "bank_transfer" for the temporary manual-transfer flow; otherwise the Razorpay method. */
+  payment_method?: string;
+  /** Code the donor was asked to put in the transfer remarks, e.g. BOH-7F3K2. */
+  reference_code?: string | null;
+  /** UTR the donor (or an admin) entered for a bank transfer. */
+  bank_reference?: string;
 }
+
+export const BANK_TRANSFER = "bank_transfer";
 
 export interface ReceiptSummary {
   id: number;
@@ -181,7 +189,13 @@ export interface DonationDetail extends DonationListItem {
     state: string;
   };
   receipt: ReceiptSummary | null;
-  transaction: Pick<Transaction, "id" | "razorpay_order_id" | "razorpay_payment_id" | "method" | "status" | "paid_at">;
+  transaction: Pick<Transaction, "id" | "razorpay_order_id" | "razorpay_payment_id" | "status" | "paid_at"> & {
+    method: PaymentMethod | typeof BANK_TRANSFER | null;
+    reference_code?: string;
+    bank_reference?: string;
+    bank_reference_submitted_at?: string | null;
+    failure_reason?: string;
+  };
 }
 
 // ---------------------------------------------------------------------------
