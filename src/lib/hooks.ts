@@ -12,11 +12,16 @@ export function errorMessage(err: unknown): string {
   return "Something went wrong.";
 }
 
+// Keys in an error body that aren't form fields: a 401/403/404/405 carries only `detail`,
+// and a form-wide problem comes as `non_field_errors`. Those go in the toast instead.
+const NOT_FIELDS = new Set(["detail", "message", "success", "non_field_errors"]);
+
 /** Field-level messages from a 400 response, keyed by field name, for inline errors. */
 export function fieldErrors(err: unknown): Record<string, string> {
   if (!(err instanceof ApiError)) return {};
   const out: Record<string, string> = {};
   for (const [field, value] of Object.entries(err.errors)) {
+    if (NOT_FIELDS.has(field)) continue;
     const first = Array.isArray(value) ? value[0] : value;
     if (typeof first === "string") out[field] = first;
   }
