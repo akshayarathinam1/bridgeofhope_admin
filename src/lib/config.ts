@@ -1,4 +1,13 @@
-export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1").replace(/\/$/, "");
+const RAW_API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1").replace(/\/$/, "");
+
+export const API_BASE_URL =
+  typeof window !== "undefined" &&
+  window.location.hostname !== "localhost" &&
+  window.location.hostname !== "127.0.0.1"
+    ? RAW_API_BASE_URL.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(?=[:/]|$)/, (match, host) =>
+        match.replace(host, window.location.hostname),
+      )
+    : RAW_API_BASE_URL;
 
 /** "true"/"false" from the env var; when unset, sample data only in development, never in a production build. */
 const flag = (value: string | undefined) =>
