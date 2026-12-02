@@ -30,7 +30,7 @@ export const initialsOf = (name: string) =>
 export const shortId = (id: string) => id.slice(0, 8).toUpperCase();
 
 export const METHOD_LABEL: Record<PaymentMethod | "bank_transfer", string> = {
-  upi: "UPI", card: "Card", netbanking: "Net banking", wallet: "Wallet", bank_transfer: "Bank transfer",
+  upi: "UPI", card: "Card", netbanking: "Net banking", wallet: "Wallet", bank_transfer: "Bank / UPI QR",
 };
 
 // ---------------------------------------------------------------------------

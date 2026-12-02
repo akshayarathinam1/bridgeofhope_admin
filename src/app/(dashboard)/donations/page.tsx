@@ -96,7 +96,7 @@ export default function DonationsPage() {
           </NativeSelect>
           <NativeSelect aria-label="Payment method" value={filters.payment_method} onChange={(e) => update({ payment_method: e.target.value })} className="sm:w-40">
             <NativeSelectOption value="">All methods</NativeSelectOption>
-            <NativeSelectOption value={BANK_TRANSFER}>Bank transfer</NativeSelectOption>
+            <NativeSelectOption value={BANK_TRANSFER}>Bank / UPI QR</NativeSelectOption>
           </NativeSelect>
           <DateRange from={filters.from_date} to={filters.to_date} onChange={(from_date, to_date) => update({ from_date, to_date })} />
         </FilterBar>
@@ -157,7 +157,7 @@ export default function DonationsPage() {
                     {d.payment_method === BANK_TRANSFER && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
                         <Banknote className="size-3" aria-hidden />
-                        Bank transfer{isPendingTransfer(d) && " · to confirm"}
+                        Bank / UPI QR{isPendingTransfer(d) && " · to confirm"}
                       </span>
                     )}
                   </span>
@@ -364,7 +364,7 @@ function BankTransferActions({ donation }: { donation: Donation }) {
   return (
     <>
       <p className="mt-4 rounded-control border-l-[3px] border-orange bg-page/70 px-3 py-2 text-[13px] text-muted-foreground">
-        Find a credit of <span className="font-semibold text-navy">{formatINR(donation.amount_inr)}</span> in the bank statement whose
+        Find a bank or UPI credit of <span className="font-semibold text-navy">{formatINR(donation.amount_inr)}</span> in the Kotak statement whose
         remarks show <span className="font-mono font-semibold text-navy">{donation.transaction.reference_code}</span>.
         If the remarks are missing, match by amount, date and the sender name {donation.donor.full_name}.
       </p>
